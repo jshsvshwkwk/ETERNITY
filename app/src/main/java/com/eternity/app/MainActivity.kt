@@ -3,6 +3,7 @@ package com.eternity.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,8 +18,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,14 +32,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlin.math.cos
+import kotlin.math.sin
 
-private val Night = Color(0xFF070D1B)
-private val Panel = Color(0xB3152942)
-private val PanelStrong = Color(0xFF102139)
-private val Stroke = Color(0xFF29435F)
-private val Ice = Color(0xFF91CFFF)
-private val Muted = Color(0xFF91A9C4)
-private val White = Color(0xFFF4F8FF)
+private val Night = Color(0xFF03050B)
+private val DeepBlue = Color(0xFF07152B)
+private val Panel = Color(0xB8102748)
+private val PanelStrong = Color(0xE00B1B32)
+private val StrokeBlue = Color(0xFF164C83)
+private val Electric = Color(0xFF168BFF)
+private val Ice = Color(0xFF72C5FF)
+private val Muted = Color(0xFF8DAAC8)
+private val White = Color(0xFFF4F9FF)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,42 +58,39 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 fun EternityApp() {
     val nav = rememberNavController()
     val tabs = listOf(
+        Tab("help", "Информация", Icons.Outlined.HelpOutline),
+        Tab("stats", "Статистика", Icons.Outlined.BarChart),
         Tab("home", "Главная", Icons.Outlined.Home),
-        Tab("settings", "Настройки", Icons.Outlined.Settings),
-        Tab("appearance", "Внешний вид", Icons.Outlined.Palette),
-        Tab("profile", "Профиль", Icons.Outlined.AccountCircle)
+        Tab("scanner", "Запустить", Icons.Outlined.PlayArrow),
+        Tab("profile", "Профиль", Icons.Outlined.PersonOutline)
     )
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            background = Night,
-            surface = PanelStrong,
-            primary = Ice,
-            onBackground = White,
-            onSurface = White
+            background = Night, surface = PanelStrong, primary = Ice,
+            onBackground = White, onSurface = White
         )
     ) {
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFF0B1020), Night, Color(0xFF080F1D)))
+                Brush.verticalGradient(listOf(Color(0xFF07152B), Night, Color(0xFF02040A)))
             )
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
                 bottomBar = { BottomBar(nav, tabs) }
             ) { padding ->
-                NavHost(
-                    navController = nav,
-                    startDestination = "home",
-                    modifier = Modifier.padding(padding)
-                ) {
+                NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
                     composable("home") { HomeScreen(nav) }
-                    composable("settings") { SimpleScreen("Настройки", "Управление параметрами приложения", Icons.Outlined.Settings) }
-                    composable("appearance") { SimpleScreen("Внешний вид", "Настройка оформления ETERNITY", Icons.Outlined.Palette) }
-                    composable("profile") { SimpleScreen("Профиль", "Информация о приложении и профиле", Icons.Outlined.AccountCircle) }
-                    composable("scanner") { DetailScreen("Сканер", "Здесь появится управление сканированием.") }
-                    composable("stats") { DetailScreen("Статистика", "Здесь будут отображаться результаты и показатели.") }
-                    composable("history") { DetailScreen("История", "Здесь будет храниться история событий.") }
+                    composable("help") { BasicScreen("Информация", Icons.Outlined.HelpOutline) }
+                    composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart) }
+                    composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow) }
+                    composable("profile") { ProfileScreen(nav) }
+                    composable("about") { BasicScreen("ETERNITY 0.03", Icons.Outlined.AcUnit) }
+                    composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add) }
+                    composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents) }
+                    composable("settings") { BasicScreen("Настройки", Icons.Outlined.Settings) }
+                    composable("appearance") { BasicScreen("Внешний вид", Icons.Outlined.Palette) }
                 }
             }
         }
@@ -97,26 +102,42 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 12.dp, top = 8.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xD91A2A43), Color(0xE6101B30))))
-            .border(1.dp, Stroke.copy(alpha = .8f), RoundedCornerShape(28.dp))
-            .padding(horizontal = 8.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xE8173152), Color(0xF0061226))))
+            .border(1.dp, StrokeBlue.copy(alpha = .8f), RoundedCornerShape(19.dp))
+            .padding(horizontal = 5.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEach { tab ->
             val selected = current == tab.route
+            val isHome = tab.route == "home"
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                    .background(if (selected) Color(0xFF203D5D) else Color.Transparent)
+                Modifier.weight(if (isHome) 1.18f else 1f)
+                    .clip(RoundedCornerShape(if (isHome) 15.dp else 13.dp))
+                    .background(
+                        if (selected && isHome) Brush.verticalGradient(listOf(Color(0xFF167FE0), Color(0xFF0750A0)))
+                        else if (selected) Brush.verticalGradient(listOf(Color(0x663B9DFF), Color(0x33206AB5)))
+                        else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    )
                     .clickable { nav.navigate(tab.route) { launchSingleTop = true } }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = if (isHome) 7.dp else 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(tab.icon, null, tint = if (selected) Ice else Muted, modifier = Modifier.size(23.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(tab.label, color = if (selected) Ice else Muted, fontSize = 10.sp, maxLines = 1)
+                Icon(
+                    tab.icon, null,
+                    tint = if (selected) Color.White else Muted,
+                    modifier = Modifier.size(if (isHome) 27.dp else 21.dp)
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    tab.label,
+                    color = if (selected) Color.White else Muted,
+                    fontSize = if (isHome) 9.sp else 8.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -126,142 +147,181 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
 private fun HomeScreen(nav: NavHostController) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 14.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { Header { nav.navigate("about") } }
+        item { MainActionCard(Icons.Outlined.PlayArrow, "Запустить") { nav.navigate("scanner") } }
+        item { ActionCard(Icons.Outlined.Add, "Добавить скрипт") { nav.navigate("add_script") } }
+        item { ActionCard(Icons.Outlined.BarChart, "Статистика") { nav.navigate("stats") } }
         item {
-            Header()
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF172B45)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Home, null, tint = Ice, modifier = Modifier.size(19.dp))
-                }
-                Text("Главная", color = White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        item { ActionCard(Icons.Outlined.PlayCircleOutline, "Сканер", "Запуск и управление сканированием") { nav.navigate("scanner") } }
-        item { ActionCard(Icons.Outlined.BarChart, "Статистика", "Результаты и показатели работы") { nav.navigate("stats") } }
-        item { ActionCard(Icons.Outlined.History, "История", "Предыдущие результаты и события") { nav.navigate("history") } }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricCard("Найдено", "0", Modifier.weight(1f))
-                MetricCard("Сессия", "00:00", Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                SnowflakesCard(Modifier.weight(1f), 0)
+                LeadersCard(Modifier.weight(1f)) { nav.navigate("leaders") }
             }
         }
     }
 }
 
 @Composable
-private fun Header() {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xD91A304D), Color(0xB6122037))))
-            .border(1.dp, Stroke, RoundedCornerShape(26.dp))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun Header(onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(15.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xF0122D50), Color(0xD9081930), Color(0xF0122D50))))
+            .border(1.dp, Brush.horizontalGradient(listOf(Color(0xFF176DB5), Color(0x663B9DFF), Color(0xFF176DB5))), RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(17.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF24496B), Color(0xFF132B47)))),
-            contentAlignment = Alignment.Center
-        ) {
-            SnowflakeMark()
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text("ETERNITY", color = White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF62C9A0)))
-                Spacer(Modifier.width(6.dp))
-                Text("Готово к работе", color = Muted, fontSize = 11.sp)
-            }
-        }
-        Text("1.0", color = Ice, fontSize = 12.sp, modifier = Modifier
-            .clip(RoundedCornerShape(12.dp)).background(Color(0xFF1D3553)).padding(horizontal = 10.dp, vertical = 7.dp))
-    }
-}
-
-@Composable
-private fun SnowflakeMark() {
-    // Minimal six-ray snowflake mark; intentionally no decorative branches.
-    androidx.compose.foundation.Canvas(Modifier.size(27.dp)) {
-        val c = center
-        val r = size.minDimension * .43f
-        for (i in 0 until 6) {
-            val a = Math.toRadians((i * 60.0) - 90.0)
-            val end = androidx.compose.ui.geometry.Offset(
-                c.x + kotlin.math.cos(a).toFloat() * r,
-                c.y + kotlin.math.sin(a).toFloat() * r
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF14518A), Color(0xFF07172D)))),
+                contentAlignment = Alignment.Center
+            ) { SnowflakeMark(Modifier.size(35.dp)) }
+            Text(
+                "v 1.0", color = Ice, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF0B2542)).padding(horizontal = 9.dp, vertical = 7.dp)
             )
-            drawLine(Ice, c, end, strokeWidth = 2.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
+        Text(
+            "ETERNITY 0.03", color = White, fontSize = 19.sp,
+            fontWeight = FontWeight.Black, letterSpacing = .35.sp, maxLines = 1
+        )
     }
 }
 
 @Composable
-private fun ActionCard(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun SnowflakeMark(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val c = center
+        val radius = size.minDimension * .44f
+        val mainWidth = size.minDimension * .075f
+        for (i in 0 until 6) {
+            val angle = Math.toRadians(i * 60.0 - 90.0)
+            val ux = cos(angle).toFloat()
+            val uy = sin(angle).toFloat()
+            val end = Offset(c.x + ux * radius, c.y + uy * radius)
+            drawLine(Ice, c, end, strokeWidth = mainWidth, cap = StrokeCap.Round)
+            val branchStart = radius * .43f
+            val branchLength = radius * if (i % 2 == 0) .29f else .23f
+            for (side in listOf(-1f, 1f)) {
+                val bx = c.x + ux * branchStart
+                val by = c.y + uy * branchStart
+                val branchAngle = angle + Math.toRadians(48.0) * side
+                val branchEnd = Offset(
+                    bx + cos(branchAngle).toFloat() * branchLength,
+                    by + sin(branchAngle).toFloat() * branchLength
+                )
+                drawLine(Ice, Offset(bx, by), branchEnd, strokeWidth = mainWidth * .72f, cap = StrokeCap.Round)
+            }
+        }
+        drawCircle(Color(0xFFBCE7FF), radius = size.minDimension * .055f, center = c)
+    }
+}
+
+@Composable
+private fun MainActionCard(icon: ImageVector, title: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xD91B2D46), Color(0xC9122037))))
-            .border(1.dp, Stroke.copy(alpha = .85f), RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick).padding(18.dp),
+        Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(15.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF126CC0), Color(0xFF0B315C), Color(0xCC0A1D35))))
+            .border(1.dp, Color(0xFF258DEB), RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick).padding(horizontal = 17.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(58.dp).clip(RoundedCornerShape(19.dp)).background(Color(0xFF1B3858)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Ice, modifier = Modifier.size(28.dp))
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x553EA7FF)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(31.dp))
         }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
-        }
-        Icon(Icons.Outlined.ChevronRight, null, tint = Muted, modifier = Modifier.size(25.dp))
+        Spacer(Modifier.width(15.dp))
+        Text(title, color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.weight(1f))
+        Icon(Icons.Outlined.ChevronRight, null, tint = Ice, modifier = Modifier.size(24.dp))
     }
 }
 
 @Composable
-private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Panel)
-            .border(1.dp, Stroke.copy(alpha = .7f), RoundedCornerShape(20.dp)).padding(15.dp)
+private fun ActionCard(icon: ImageVector, title: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(14.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xC9142C49), Color(0xD908192E))))
+            .border(1.dp, StrokeBlue.copy(alpha = .85f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(5.dp))
-        Text(value, color = White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.size(43.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF0E345B)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Ice, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Icon(Icons.Outlined.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun SimpleScreen(title: String, subtitle: String, icon: ImageVector) {
-    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+private fun SnowflakesCard(modifier: Modifier, count: Int) {
+    Row(
+        modifier.height(72.dp).clip(RoundedCornerShape(14.dp))
+            .background(Panel).border(1.dp, StrokeBlue.copy(alpha = .75f), RoundedCornerShape(14.dp)).padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FallingSnowIcon(Modifier.size(29.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Снежинки", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            Text(count.toString(), color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun FallingSnowIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val points = listOf(Offset(size.width * .28f, size.height * .25f), Offset(size.width * .72f, size.height * .42f), Offset(size.width * .42f, size.height * .76f))
+        points.forEachIndexed { index, p ->
+            val r = size.minDimension * if (index == 1) .12f else .09f
+            drawCircle(Ice, r, p)
+            drawLine(Ice.copy(alpha = .8f), Offset(p.x, p.y + r * 1.7f), Offset(p.x - 2.dp.toPx(), p.y + r * 3f), 1.3.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun LeadersCard(modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.height(72.dp).clip(RoundedCornerShape(14.dp))
+            .background(Panel).border(1.dp, StrokeBlue.copy(alpha = .75f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.EmojiEvents, null, tint = Ice, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Лидеры", color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.weight(1f))
+        Icon(Icons.Outlined.ChevronRight, null, tint = Muted, modifier = Modifier.size(17.dp))
+    }
+}
+
+@Composable
+private fun ProfileScreen(nav: NavHostController) {
+    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Text("Профиль", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        ActionCard(Icons.Outlined.Settings, "Настройки") { nav.navigate("settings") }
+        ActionCard(Icons.Outlined.Palette, "Внешний вид") { nav.navigate("appearance") }
+        ActionCard(Icons.Outlined.Info, "О приложении") { nav.navigate("about") }
+    }
+}
+
+@Composable
+private fun BasicScreen(title: String, icon: ImageVector) {
+    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, tint = Ice, modifier = Modifier.size(28.dp))
-            Text(title, color = White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+            Icon(icon, null, tint = Ice, modifier = Modifier.size(27.dp))
+            Text(title, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
-        GlassInfoCard(title, subtitle)
-        GlassInfoCard("Версия приложения", "ETERNITY 1.0 · Первый макет интерфейса")
-    }
-}
-
-@Composable
-private fun DetailScreen(title: String, subtitle: String) {
-    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text(title, color = White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        GlassInfoCard("Раздел подготовлен", subtitle)
-        Text("Функциональность добавим следующим этапом.", color = Muted, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun GlassInfoCard(title: String, subtitle: String) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(Panel).border(1.dp, Stroke, RoundedCornerShape(22.dp)).padding(18.dp)
-    ) {
-        Text(title, color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(7.dp))
-        Text(subtitle, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Box(
+            Modifier.fillMaxWidth().height(105.dp).clip(RoundedCornerShape(15.dp))
+                .background(Panel).border(1.dp, StrokeBlue, RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center
+        ) { Text(title, color = Muted, fontSize = 15.sp) }
     }
 }
