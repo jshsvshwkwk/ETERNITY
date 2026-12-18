@@ -1,16 +1,38 @@
-# ETERNITY 1.2
+# ETERNITY 0.03 — версия приложения 1.3
 
-Android app shell built with Kotlin and Jetpack Compose.
+Android-приложение на Kotlin и Jetpack Compose. Минимальная версия Android — API 23.
 
-## What's new in 1.2
-- Five-tab bottom navigation: Information, Settings, Home, Visual, Profile.
-- Horizontal swipe on the bottom navigation to switch tabs.
-- Reorganized home screen and grouped Snowflakes / Leaders mini-cards.
-- Reworked crisp six-arm snowflake mark and launcher icon.
-- Appearance editor with 12 coordinated palettes, custom HEX accent, persistent selection, and reset to the original Eternity Blue theme.
-- Reduced corner radii and removed the oversized glow from the primary action.
+## Что изменено в 1.3
 
-## Build
-Run `gradle assembleDebug` with Android SDK and JDK 17 installed, or push to `main` to build through GitHub Actions.
+- Нижняя панель навигации поднята от края экрана; подсветка активной вкладки анимирована.
+- Поддерживается проведение пальцем по панели: подсветка перемещается за пальцем, выбранный раздел открывается при отпускании. Обычное нажатие также работает.
+- На главном экране увеличен отступ между шапкой и основными действиями.
+- Раздел «Визуал» содержит вкладки «Настройка» и «Готовые цвета».
+- Добавлены 12 цветовых тем: чёрная, белая, серая, красная, синяя, жёлтая, зелёная, коричневая, фиолетовая, розовая, голубая и оранжевая. Также оставлена исходная тема Eternity Blue.
+- HEX-редактор поддерживает отдельную настройку фона, панелей, карточек, трёх основных кнопок, текста, иконок, снежинок, границ, активных элементов и свечения; есть общий режим, проверка HEX, предпросмотр, применение и сохранение.
+- Сброс темы удаляет только настройки оформления ETERNITY и не очищает другие настройки приложения.
 
-This release is the interface foundation; scanner/import/statistics features remain placeholders.
+## Сборка APK
+
+Требуются JDK 17, Android SDK (platform 35 и build-tools) и Gradle 8.9.
+
+```bash
+gradle --no-daemon assembleDebug
+```
+
+APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Termux (если Android SDK уже настроен)
+
+```bash
+pkg update
+pkg install openjdk-17 gradle git unzip
+cd ETERNITY-main
+gradle --no-daemon assembleDebug
+```
+
+Если Android SDK не настроен, одной установки Gradle в Termux недостаточно: сначала нужно установить и настроить Android SDK/`ANDROID_HOME`.
+
+## GitHub Actions
+
+Workflow `.github/workflows/build-apk.yml` собирает debug APK при push в `main` или вручную через Actions → Build ETERNITY APK → Run workflow. APK сохраняется как artifact `ETERNITY-debug-apk`.
