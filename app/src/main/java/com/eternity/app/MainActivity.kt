@@ -38,7 +38,7 @@ import androidx.navigation.compose.*
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class Palette(
+internal data class Palette(
     val name: String, val bg: Color, val panel: Color, val panel2: Color,
     val accent: Color, val accent2: Color, val text: Color, val muted: Color, val border: Color,
     val runButton: Color = accent, val addButton: Color = accent, val statsButton: Color = accent,
@@ -99,7 +99,7 @@ private fun makePreset(name: String, main: Int, light: Int): Palette {
     )
 }
 private val AllPresets = Presets + ExtraPresets.map { makePreset(it.first, it.second, it.third) }
-private val LocalPalette = staticCompositionLocalOf { DefaultPalette }
+internal val LocalPalette = staticCompositionLocalOf { DefaultPalette }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { EternityApp(this) } }
@@ -143,12 +143,16 @@ fun EternityApp(context: Context) {
     }
     val nav = rememberNavController()
     val snow = remember(prefs) { SnowController(prefs) }
+    val weather = remember(prefs) { WeatherController(prefs) }
+    val fps = remember(prefs) { FpsController(prefs) }
+    val economy = remember(context) { DemoEconomy(context.getSharedPreferences("eternity_demo_economy", Context.MODE_PRIVATE)) }
     val tabs = remember { listOf(
         Tab("help", "Информация", Icons.Outlined.HelpOutline), Tab("settings", "Настройки", Icons.Outlined.Settings),
         Tab("home", "Главная", Icons.Outlined.Home), Tab("visual", "Визуал", Icons.Outlined.Palette), Tab("profile", "Профиль", Icons.Outlined.PersonOutline)
     ) }
     MaterialTheme(colorScheme = darkColorScheme(background = palette.bg, surface = palette.panel2, primary = palette.accent2, onBackground = palette.text, onSurface = palette.text)) {
-        CompositionLocalProvider(LocalPalette provides palette, LocalSnowController provides snow) {
+        CompositionLocalProvider(LocalPalette provides palette, LocalSnowController provides snow,
+            LocalWeather provides weather, LocalFps provides fps, LocalEconomy provides economy) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.bg, palette.bg.copy(alpha = .96f), palette.bg)))) {
                 Scaffold(containerColor = Color.Transparent, bottomBar = { BottomBar(nav, tabs) }) { padding ->
                     Box { NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding),
@@ -176,12 +180,17 @@ fun EternityApp(context: Context) {
                         composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow, nav) }
                         composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add, nav) }
                         composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart, nav) }
-                        composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents, nav) }
+                        composable("leaders") { LeadersScreen(nav) }
+                        composable("glory") { GloryScreen(nav) }
+                        composable("quests") { QuestsScreen(nav) }
                         composable("about") { AboutScreen(nav) }
                     }
                     }
                 }
                 GlobalSnowOverlay(snow, Modifier.matchParentSize())
+                WeatherOverlay(weather, snow, Modifier.matchParentSize())
+                FpsOverlay(fps, context as? android.app.Activity,
+                    Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 15.dp, bottom = 22.dp))
             }
         }
     }
@@ -322,19 +331,19 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
 private fun HomeScreen(nav: NavHostController) {
     val p = LocalPalette.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header { nav.navigate("about") } }
+        item { Header { nav.navigate("glory") } }
         item { Spacer(Modifier.height(43.dp)) }
         item { ActionCard(Icons.Outlined.PlayArrow, "Запустить") { nav.navigate("scanner") } }
         item { ActionCard(Icons.Outlined.Add, "Добавить скрипт") { nav.navigate("add_script") } }
         item { ActionCard(Icons.Outlined.BarChart, "Статистика") { nav.navigate("stats") } }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SnowflakesCard(Modifier.weight(1f), 0); LeadersCard(Modifier.weight(1f)) { nav.navigate("leaders") } } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { SnowflakesCard(Modifier.weight(1f), LocalEconomy.current?.state?.balance ?: 0) { nav.navigate("quests") }; LeadersCard(Modifier.weight(1f)) { nav.navigate("leaders") } } }
     }
 }
 
 @Composable
 private fun Header(onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(13.dp)).background(Brush.horizontalGradient(listOf(p.panel, p.panel2, p.panel)))
+    Box(Modifier.snowLanding("home-header").fillMaxWidth().height(76.dp).clip(RoundedCornerShape(13.dp)).background(Brush.horizontalGradient(listOf(p.panel, p.panel2, p.panel)))
         .border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)).background(p.accent.copy(alpha = .15f)), contentAlignment = Alignment.Center) { SnowflakeMark(Modifier.size(34.dp)) }
@@ -345,7 +354,7 @@ private fun Header(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SnowflakeMark(modifier: Modifier = Modifier) {
+internal fun SnowflakeMark(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Canvas(modifier) {
         val c = center; val radius = size.minDimension * .43f; val width = size.minDimension * .09f
@@ -370,9 +379,9 @@ private fun ActionCard(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 }
 
 @Composable
-private fun SnowflakesCard(modifier: Modifier, count: Int) {
+private fun SnowflakesCard(modifier: Modifier, count: Int, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(modifier.snowLanding("snowflakes").height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.snowflakesButton).border(1.dp, p.border, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.snowLanding("snowflakes").height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.snowflakesButton).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         FallingSnowIcon(Modifier.size(31.dp)); Spacer(Modifier.width(8.dp)); Column { Text("Снежинки", color = p.muted, fontSize = 10.sp); Text(count.toString(), color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     }
 }
@@ -398,7 +407,7 @@ private fun FallingSnowIcon(modifier: Modifier = Modifier) {
 private fun LeadersCard(modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(modifier.snowLanding("leaders").height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.leadersButton).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.EmojiEvents, null, tint = p.accent2, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(8.dp)); Text("Лидеры", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(17.dp))
+        Icon(Icons.Outlined.EmojiEvents, null, tint = p.accent2, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(8.dp)); Text("Рейтинг", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -503,10 +512,12 @@ private fun AppearanceScreen(
         }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.RestartAlt, null, tint = p.accent2); Spacer(Modifier.width(10.dp)); Text("Сбросить все цвета и эффекты", color = p.text, fontWeight = FontWeight.SemiBold) } }
         if (innerTab == 0) {
+            item(key = "fps-controls") { LocalFps.current?.let { FpsSettings(it) } }
             item(key = "snow-controls") {
                 val controller = LocalSnowController.current
                 if (controller != null) SnowSettingsPanel(controller, p.panel, p.panel2, p.text, p.muted, p.accent2, p.border)
             }
+            item(key = "weather-controls") { LocalWeather.current?.let { WeatherSettings(it) } }
         }
     }
 }
@@ -705,7 +716,7 @@ private fun AboutScreen(nav: NavHostController) {
 }
 
 @Composable
-private fun PageHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onBack: () -> Unit) {
+internal fun PageHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onBack: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -769,7 +780,7 @@ private fun ProfileScreen(nav: NavHostController) {
                     }
                 })
                 ProfileInfoRow("Ключ выдан", profile.keyIssued, p)
-                ProfileInfoRow("Снежинки", profile.snowflakes, p)
+                ProfileInfoRow("Снежинки", LocalEconomy.current?.state?.balance?.toString() ?: profile.snowflakes, p)
                 ProfileInfoRow("Место в рейтинге", profile.leaderboardPosition, p)
             }
         }

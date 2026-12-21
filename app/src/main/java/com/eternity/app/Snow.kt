@@ -74,7 +74,7 @@ internal class SnowController(private val prefs: SharedPreferences) {
 internal val LocalSnowController = staticCompositionLocalOf<SnowController?> { null }
 
 internal class LandingRegistry {
-    internal data class Landing(val token: Any, val rect: Rect, val navigation: Boolean)
+    internal data class Landing(val token: Any, val rect: Rect, val navigation: Boolean, val snowEligible: Boolean)
     private val entries = LinkedHashMap<Any, Landing>()
     private var activeNavigationKey: String? = null
 
@@ -91,12 +91,12 @@ internal class LandingRegistry {
         val navigation = key.startsWith("nav-")
         // Ignore a delayed layout callback from a tab that has already closed.
         if (navigation && key != activeNavigationKey) return
-        if (!navigation && (key.hashCode() and Int.MAX_VALUE) % 100 >= 72) return
+        val snowEligible = navigation || (key.hashCode() and Int.MAX_VALUE) % 100 < 72
         if (rect.width < 12f || rect.height < 12f) { remove(token); return }
         // The active navigation cell is always eligible, never randomly skipped.
         // Remove the previous cell even if its disposal callback has not run yet.
         val removed = navigation && entries.entries.removeAll { it.key !== token && it.value.navigation }
-        val next = Landing(token, rect, navigation)
+        val next = Landing(token, rect, navigation, snowEligible)
         if (!removed && entries[token] == next) return
         entries[token] = next
         refresh()
@@ -113,7 +113,10 @@ internal class LandingRegistry {
 internal fun Modifier.snowLanding(key: String, active: Boolean = true): Modifier {
     val controller = LocalSnowController.current ?: return this
     // No geometry callbacks at all when accumulation is disabled or this tab is inactive.
-    val enabled by remember(controller) { derivedStateOf { controller.options.let { it.enabled && it.piles } } }
+    val weather = LocalWeather.current
+    val enabled by remember(controller, weather) { derivedStateOf {
+        controller.options.let { it.enabled && it.piles } || weather?.options?.let { it.fireflies || it.lightning } == true
+    } }
     if (!enabled || !active) return this
     val token = remember(key) { Any() }
     DisposableEffect(controller, token) {
@@ -334,6 +337,7 @@ private class SnowEngine(private val preview: Boolean) {
             add(previewIds[1], width * .52f, width * .94f, height * .65f)
         } else if (registry != null) {
             for (a in registry.snapshot) {
+                if (!a.snowEligible) continue
                 if (piles.size >= 15) break
                 add(a.token, a.rect.left - origin.x, a.rect.right - origin.x, a.rect.top - origin.y)
             }

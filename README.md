@@ -62,3 +62,6 @@ Workflow `.github/workflows/build-apk.yml` собирает debug APK при pus
 - Ползунок цвета снега заменяет HEX и пресеты только в настройках частиц. Старый сохранённый цвет остаётся до первого движения ползунка.
 - В разделе «Информация» большая карточка ETERNITY занимает оставшееся место, а на небольших экранах доступна при прокрутке. Переход открывает пустую страницу «ETERNITY 0.03» с кнопкой возврата.
 - Синтаксическая проверка Kotlin и изолированные JVM-проверки шкалы и реестра накоплений пройдены. Android-компиляция и тесты на устройстве ещё не выполнены.
+
+### Progression and atmospheric effects
+The Visual screen includes FPS monitoring and independent fireflies, lightning and rain controls. The main header opens Glory and Shop; Snowflakes opens Quests; the existing ranking button opens a separate demo leaderboard. Economy data is local and non-authoritative; server integration is deferred. The daily reward is a one-time demo claim, not a secure recurring reward.
