@@ -53,6 +53,14 @@ internal class TradeFrames(val width: Int, val height: Int, handler: Handler) : 
         for (y in s.y until s.y2) for (x in s.x until s.x2) pixels[k++] = pixel(b,p.rowStride,p.pixelStride,x,y)
         Crop(Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888),hash,sequence)
     }
-    fun snapshot(): Bitmap? = crop(TradeSelection(0,0,width,height))?.bitmap
+    fun snapshot(): Bitmap? = synchronized(lock) {
+        val image = latest ?: return@synchronized null
+        if (SystemClock.elapsedRealtime()-received >= 750) return@synchronized null
+        val p = image.planes[0]; val b = p.buffer
+        val pixels = IntArray(width*height)
+        var k = 0
+        for (y in 0 until height) for (x in 0 until width) pixels[k++] = pixel(b,p.rowStride,p.pixelStride,x,y)
+        Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+    }
     override fun close() { synchronized(lock) { if (!closed) { closed = true; reader.setOnImageAvailableListener(null,null); latest?.close(); latest = null; reader.close() } } }
 }
