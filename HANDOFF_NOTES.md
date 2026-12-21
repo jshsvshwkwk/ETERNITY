@@ -8,3 +8,6 @@ Verification: Kotlin PSI parser reported zero syntax errors in all five Kotlin s
 
 ## Progression and weather update
 Base: ETERNITY_snow_info.zip. Added window frame metrics (API 24+), independently toggled fireflies, lightning and rain, local demo economy, glory milestones, shop, quests and separate leaderboard. Daily reward is a single local demo claim, not a server-verified daily reward. Rain uses translucent haze rather than actual backdrop blur. No backend or real users. Kotlin PSI syntax check passed for nine files; standalone economy model compiled and passed claim/purchase checks. Android compilation and on-device performance not verified. No Git push performed.
+
+## Trade prototype
+Added manual coordinate configuration, screen capture, screenshot pixel picker, accessibility gestures, ML Kit OCR with crop hashing, guarded +0.01 G order loop and movable overlay. No Shizuku integration or automatic coordinates yet; no C++ implementation. Picker uses a frozen screenshot. Android compilation and actual trading are unverified. Kotlin PSI syntax check passed for 15 files. No push performed.

@@ -99,6 +99,12 @@ private fun makePreset(name: String, main: Int, light: Int): Palette {
     )
 }
 private val AllPresets = Presets + ExtraPresets.map { makePreset(it.first, it.second, it.third) }
+internal fun overlayPalette(context: Context): Palette {
+    val prefs = context.getSharedPreferences("eternity_theme", Context.MODE_PRIVATE)
+    val base = AllPresets.firstOrNull { it.name == prefs.getString("palette", DefaultPalette.name) } ?: DefaultPalette
+    fun color(key: String, fallback: Color): Color = if (prefs.contains("color_$key")) Color(prefs.getInt("color_$key", fallback.toArgb())) else fallback
+    return base.copy(panel=color("Панели",base.panel), panel2=color("Карточки",base.panel2), text=color("Основной текст",base.text), muted=color("Дополнительный текст",base.muted), accent2=color("Иконки",base.accent2), accent=color("Активные элементы",base.accent), border=color("Границы",base.border))
+}
 internal val LocalPalette = staticCompositionLocalOf { DefaultPalette }
 
 class MainActivity : ComponentActivity() {
@@ -177,7 +183,8 @@ fun EternityApp(context: Context) {
                             onActive = { activeIntensity = it; prefs.edit().putFloat("active_intensity", it).apply() },
                             onReset = { paletteName = DefaultPalette.name; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().remove("palette").remove("glow_strength").remove("glow_size").remove("theme_opacity").remove("active_intensity").apply { keys.forEach { k -> remove("color_$k") } }.apply() }) }
                         composable("profile") { ProfileScreen(nav) }
-                        composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow, nav) }
+                        composable("scanner") { TradeScriptsScreen(nav) }
+                        composable("trade_editor") { TradeEditorScreen(nav) }
                         composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add, nav) }
                         composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart, nav) }
                         composable("leaders") { LeadersScreen(nav) }
