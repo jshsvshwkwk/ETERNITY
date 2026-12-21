@@ -34,10 +34,13 @@ fun main() {
     for((w,h) in listOf(1920 to 1080,1080 to 1920,1280 to 720,720 to 1280,2560 to 1440)) for(d in listOf(1f,2f,3f,4f,5f)){
         val u=TradeOverlayGeometry.unit(w,h,d,184,.43f)
         check((184*u).roundToInt()<=minOf(w,h)*.43f+1)
-        check((112*u).roundToInt()<=minOf(w,h)*.262f+1)
+        check((118*u).roundToInt()<=minOf(w,h)*.276f+1)
         val p=TradeOverlayGeometry.unit(w,h,d,210,.48f)
         check((210*p).roundToInt()<=minOf(w,h)*.48f+1)
-        check((180*p).roundToInt()<=minOf(w,h)*.412f+1)
+        check((178*p).roundToInt()<=minOf(w,h)*.407f+1)
+        check(TradeOverlayGeometry.point(-10,h+10,w,h)==(0 to h-1))
+        check(TradeOverlayGeometry.point(w+10,-10,w,h)==(w-1 to 0))
+        check(TradeOverlayGeometry.point(w/2,h/2,w,h)==(w/2 to h/2))
     }
     println("PASS: 13 fields, 17 coordinate confirmations, invalid rectangle retry, individual edit, limits, 25 screen/density combinations")
 }

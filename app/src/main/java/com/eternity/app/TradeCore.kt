@@ -39,6 +39,7 @@ internal object TradePrice {
 }
 
 internal object TradeOverlayGeometry {
+    fun point(x:Int,y:Int,width:Int,height:Int):Pair<Int,Int> = x.coerceIn(0,width-1) to y.coerceIn(0,height-1)
     fun unit(width:Int,height:Int,density:Float,nominalWidth:Int,fraction:Float):Float =
         minOf(density,minOf(width,height)*fraction/nominalWidth).coerceAtLeast(.1f)
 }

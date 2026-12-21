@@ -78,9 +78,9 @@ internal fun TradeScriptsScreen(nav: NavHostController) {
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         TradeHeader("Запустить",nav)
         Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(18.dp)).border(1.dp,p.border,RoundedCornerShape(18.dp)).clickable { open=true }.padding(18.dp),verticalAlignment=Alignment.CenterVertically) {
-            SnowflakeMark(Modifier.size(38.dp)); Spacer(Modifier.width(14.dp)); Text("0.03 ETERNITY",Modifier.weight(1f),color=p.text,fontSize=18.sp,fontWeight=FontWeight.Bold); Icon(Icons.Outlined.ChevronRight,null,tint=p.accent2)
+            Box(Modifier.size(46.dp).background(p.panel2,RoundedCornerShape(14.dp)).border(1.dp,p.border,RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){SnowflakeMark(Modifier.size(30.dp))}; Spacer(Modifier.width(14.dp)); Text("0.03 ETERNITY",Modifier.weight(1f),color=p.text,fontSize=18.sp,fontWeight=FontWeight.Bold); Icon(Icons.Outlined.ChevronRight,null,tint=p.accent2)
         }
-        OutlinedButton(onClick={ launch("picker") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Colorize,null); Spacer(Modifier.width(8.dp)); Text("Пипетка") }
+        Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(18.dp)).border(1.dp,p.border,RoundedCornerShape(18.dp)).clickable{launch("picker")}.padding(14.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(42.dp).background(p.panel2,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Icon(Icons.Outlined.Colorize,null,tint=p.accent2)};Spacer(Modifier.width(12.dp));Text("Пипетка",Modifier.weight(1f),color=p.text,fontWeight=FontWeight.Medium);Icon(Icons.Outlined.ChevronRight,null,tint=p.accent2)}
         if (error.isNotBlank()) Text(error,color=p.accent2,fontSize=12.sp)
     }
     if(open) AlertDialog(onDismissRequest={open=false},title={Text("0.03 ETERNITY")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -114,7 +114,7 @@ internal fun TradeEditorScreen(nav: NavHostController) {
     fun save(change:(TradeConfig)->TradeConfig) { if(!TradeStore.update(c,change)) error="Ошибка сохранения";config=TradeStore.read(c) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         TradeHeader("0.03 ETERNITY",nav)
-        Text("+0.01 G",color=p.accent2,fontSize=20.sp,fontWeight=FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(16.dp)).border(1.dp,p.border,RoundedCornerShape(16.dp)).padding(14.dp),verticalAlignment=Alignment.CenterVertically){Text("+0.01 G",color=p.accent2,fontSize=20.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("${config.selections.size}/${TradeField.entries.size}",color=p.muted,fontSize=14.sp)}
         OutlinedButton(onClick={c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth()) { Text(if(TradeAccessibility.instance!=null) "Спец. возможности ✓" else "Спец. возможности") }
         OutlinedTextField(value=limit,onValueChange={v->limit=v;val normalized=v.trim().replace(',','.');val parsed=TradePrice.parse(if('.' !in normalized) "$normalized.00" else if(normalized.substringAfter('.').length==1) "${normalized}0" else normalized);save{it.copy(maxCents=parsed?:0)}},label={Text("Макс. цена G")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
         Text("Удержание запроса · ${config.holdMs} мс",color=p.text)
@@ -125,8 +125,8 @@ internal fun TradeEditorScreen(nav: NavHostController) {
         Text(config.target.ifBlank { "Приложение не привязано" },color=p.muted,fontSize=12.sp)
         Button(onClick={launch("wizard")},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Colorize,null);Spacer(Modifier.width(8.dp));Text("Настроить все координаты")}
         TradeField.entries.forEach { f ->
-            Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(12.dp)).clickable{launch("field:${f.name}")}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(f.title,color=p.text,fontWeight=FontWeight.Medium); Text(config.selections[f]?.text(f)?:"—",color=p.muted,fontSize=12.sp) }; Icon(Icons.Outlined.Edit,null,tint=p.accent2)
+            Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(14.dp)).border(1.dp,p.border,RoundedCornerShape(14.dp)).clickable{launch("field:${f.name}")}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).background(p.panel2,RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center){Icon(if(config.selections[f]!=null) Icons.Outlined.Check else if(f.kind==1) Icons.Outlined.Colorize else Icons.Outlined.Edit,null,tint=p.accent2)};Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(f.title,color=p.text,fontWeight=FontWeight.Medium); Text(config.selections[f]?.text(f)?:"—",color=p.muted,fontSize=12.sp) }; Icon(Icons.Outlined.Edit,null,tint=p.accent2)
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
