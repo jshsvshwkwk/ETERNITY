@@ -1,0 +1,43 @@
+package com.eternity.app
+import kotlin.math.roundToInt
+fun main() {
+    val state=TradePickerState(null,true)
+    val saved=linkedMapOf<TradeField,TradeSelection>()
+    var taps=0
+    for(field in TradeField.entries){
+        check(state.field==field)
+        if(field.kind==2){
+            check(state.select(100,100,0)==null);taps++
+            check(state.anchor==(100 to 100))
+            val bad=state.select(100,100,0)!!
+            check(!bad.valid(field,1920,1080));check(state.anchor==(100 to 100))
+            val candidate=state.select(199,139,0)!!;taps++
+            check(candidate==TradeSelection(100,100,200,140,0))
+            check(candidate.valid(field,1920,1080));saved[field]=candidate
+        } else {
+            val candidate=state.select(200+field.ordinal,300,0xff123456.toInt())!!;taps++
+            check(candidate.valid(field,1920,1080));saved[field]=candidate
+        }
+        state.advance()
+    }
+    check(taps==17);check(state.completed&&state.field==null&&saved.size==13)
+    check(TradeConfig(1920,1080,saved,5000,target="test.market").ready())
+    check(!TradeConfig(1920,1080,saved-TradeField.BALANCE,5000,target="test.market").ready())
+    state.cycle();check(!state.isWizard&&state.field==TradeField.REQUEST)
+    state.startWizard();check(state.field==TradeField.REQUEST&&!state.completed)
+    val individual=TradePickerState(TradeField.BALANCE,false)
+    check(individual.select(300,200,0)==null)
+    check(individual.select(200,100,0)==TradeSelection(200,100,301,201,0))
+    individual.advance();check(individual.field==TradeField.BALANCE&&individual.anchor==null)
+    check(TradePrice.parse("12,34 G")==1234L);check(TradePrice.parse("12.3")==null)
+    check(TradePrice.bid(1234,1500,1400)==1235L);check(TradePrice.bid(1234,1235,1400)==null)
+    for((w,h) in listOf(1920 to 1080,1080 to 1920,1280 to 720,720 to 1280,2560 to 1440)) for(d in listOf(1f,2f,3f,4f,5f)){
+        val u=TradeOverlayGeometry.unit(w,h,d,184,.43f)
+        check((184*u).roundToInt()<=minOf(w,h)*.43f+1)
+        check((112*u).roundToInt()<=minOf(w,h)*.262f+1)
+        val p=TradeOverlayGeometry.unit(w,h,d,210,.48f)
+        check((210*p).roundToInt()<=minOf(w,h)*.48f+1)
+        check((180*p).roundToInt()<=minOf(w,h)*.412f+1)
+    }
+    println("PASS: 13 fields, 17 coordinate confirmations, invalid rectangle retry, individual edit, limits, 25 screen/density combinations")
+}

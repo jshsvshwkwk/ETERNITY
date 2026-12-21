@@ -98,6 +98,8 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
                 waitFor("Введённая цена не совпадает",2200) { guard(TradeField.DIALOG) && price(TradeField.INPUT_VALUE)==value }
                 // Re-read market and lot before the irreversible confirmation; never exceed the limit.
                 val reqNow = price(TradeField.REQUEST); val lotNow = price(TradeField.LOT)
+                val balance = price(TradeField.BALANCE) ?: error("Не удалось прочитать баланс")
+                if (value > balance) error("Недостаточно средств")
                 if (reqNow == null || lotNow == null || TradePrice.bid(reqNow,lotNow,config.maxCents)!=value) error("Цена изменилась перед подтверждением")
                 purchaseSeen = config.selections[TradeField.PURCHASE]?.let { frames.matches(it) } ?: false
                 activeOrder = true // uncertain until a verified marker; keep warning on interruption

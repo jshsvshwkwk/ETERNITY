@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,14 +35,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable
 private fun captureLauncher(onError: (String)->Unit): (String)->Unit {
     val c = LocalContext.current
-    var mode by remember { mutableStateOf("panel") }
+    var mode by rememberSaveable { mutableStateOf("panel") }
     val result = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
         if (r.resultCode == Activity.RESULT_OK && data != null) {
             try {
                 val i = Intent(c, TradeCaptureService::class.java).putExtra("code",r.resultCode).putExtra("data",data).putExtra("mode",mode)
                 if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
-                (c as? Activity)?.moveTaskToBack(true)
             } catch (e: Exception) { onError(e.message ?: "Ошибка запуска") }
         } else onError("Захват экрана не разрешён")
     }
@@ -54,9 +54,11 @@ private fun captureLauncher(onError: (String)->Unit): (String)->Unit {
             onError("Закрой действующую панель")
         } else {
             mode = requested
-            val manager = c.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val intent = if (Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else manager.createScreenCaptureIntent()
-            result.launch(intent)
+            try {
+                val manager = c.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val intent = if (Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) else manager.createScreenCaptureIntent()
+                result.launch(intent)
+            } catch(e:Exception) { onError(e.message ?: "Ошибка разрешения захвата") }
         }
     }
 }
@@ -92,27 +94,44 @@ internal fun TradeEditorScreen(nav: NavHostController) {
     val c=LocalContext.current; val p=LocalPalette.current; val owner=LocalLifecycleOwner.current
     var config by remember { mutableStateOf(TradeStore.read(c)) }; var limit by remember { mutableStateOf(if(config.maxCents>0) TradePrice.format(config.maxCents) else "") }; var error by remember { mutableStateOf("") }
     val launch=captureLauncher { error=it }
-    DisposableEffect(owner) {
-        val observer=LifecycleEventObserver { _, event -> if(event==Lifecycle.Event.ON_RESUME) { config=TradeStore.read(c); limit=if(config.maxCents>0) TradePrice.format(config.maxCents) else "" } }
-        owner.lifecycle.addObserver(observer); onDispose { owner.lifecycle.removeObserver(observer) }
+    val exportPreset=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+        if(uri!=null)try{c.contentResolver.openOutputStream(uri)?.use{it.write(TradeStore.encode(TradeStore.read(c)).toByteArray(Charsets.UTF_8))}?:kotlin.error("Файл недоступен");error="Пресет сохранён"}catch(e:Exception){error=e.message?:"Ошибка экспорта"}
     }
-    fun save(change:(TradeConfig)->TradeConfig) { TradeStore.update(c,change);config=TradeStore.read(c) }
+    val importPreset=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null)try{
+            val raw=c.contentResolver.openInputStream(uri)?.use{stream->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096);while(true){val n=stream.read(buffer);if(n<0)break;require(out.size()+n<=65536){"Слишком большой пресет"};out.write(buffer,0,n)};out.toString("UTF-8")}?:kotlin.error("Файл недоступен")
+            check(TradeStore.importPreset(c,raw)){"Ошибка сохранения"};config=TradeStore.read(c);limit=if(config.maxCents>0)TradePrice.format(config.maxCents)else "";error="Пресет загружен"
+        }catch(e:Exception){error=e.message?:"Ошибка импорта"}
+    }
+
+    DisposableEffect(owner) {
+        val prefs=c.getSharedPreferences("eternity_trade",Context.MODE_PRIVATE)
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="config") config=TradeStore.read(c) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        val observer=LifecycleEventObserver { _, event -> if(event==Lifecycle.Event.ON_RESUME) { config=TradeStore.read(c); limit=if(config.maxCents>0) TradePrice.format(config.maxCents) else "" } }
+        owner.lifecycle.addObserver(observer); onDispose { owner.lifecycle.removeObserver(observer); prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    fun save(change:(TradeConfig)->TradeConfig) { if(!TradeStore.update(c,change)) error="Ошибка сохранения";config=TradeStore.read(c) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         TradeHeader("0.03 ETERNITY",nav)
         Text("+0.01 G",color=p.accent2,fontSize=20.sp,fontWeight=FontWeight.Bold)
         OutlinedButton(onClick={c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth()) { Text(if(TradeAccessibility.instance!=null) "Спец. возможности ✓" else "Спец. возможности") }
         OutlinedTextField(value=limit,onValueChange={v->limit=v;val normalized=v.trim().replace(',','.');val parsed=TradePrice.parse(if('.' !in normalized) "$normalized.00" else if(normalized.substringAfter('.').length==1) "${normalized}0" else normalized);save{it.copy(maxCents=parsed?:0)}},label={Text("Макс. цена G")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth())
         Text("Удержание запроса · ${config.holdMs} мс",color=p.text)
-        Slider(value=config.holdMs.toFloat(),onValueChange={config=config.copy(holdMs=it.toLong())},onValueChangeFinished={val v=config.holdMs;save{it.copy(holdMs=v)}},valueRange=100f..5000f)
+        Slider(value=config.holdMs.toFloat(),onValueChange={config=config.copy(holdMs=it.toLong())},onValueChangeFinished={val v=config.holdMs;save{it.copy(holdMs=v)}},valueRange=100f..10000f)
         Text("Прозрачность · ${(config.opacity*100).toInt()}%",color=p.text)
         Slider(value=config.opacity,onValueChange={config=config.copy(opacity=it)},onValueChangeFinished={val v=config.opacity;save{it.copy(opacity=v)}},valueRange=.35f..1f)
         Text(if(config.width>0) "${config.width} × ${config.height}" else "Разрешение не задано",color=p.accent2)
         Text(config.target.ifBlank { "Приложение не привязано" },color=p.muted,fontSize=12.sp)
-        Button(onClick={launch("picker")},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Colorize,null);Spacer(Modifier.width(8.dp));Text("Пипетка")}
+        Button(onClick={launch("wizard")},modifier=Modifier.fillMaxWidth()){Icon(Icons.Outlined.Colorize,null);Spacer(Modifier.width(8.dp));Text("Настроить все координаты")}
         TradeField.entries.forEach { f ->
             Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(12.dp)).clickable{launch("field:${f.name}")}.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(f.title,color=p.text,fontWeight=FontWeight.Medium); Text(config.selections[f]?.text(f)?:"—",color=p.muted,fontSize=12.sp) }; Icon(Icons.Outlined.Edit,null,tint=p.accent2)
             }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedButton(onClick={exportPreset.launch("ETERNITY-preset.json")},modifier=Modifier.weight(1f)){Text("Экспорт")}
+            OutlinedButton(onClick={importPreset.launch(arrayOf("application/json","text/plain","application/octet-stream"))},modifier=Modifier.weight(1f)){Text("Импорт")}
         }
         OutlinedButton(onClick={save{it.copy(width=0,height=0,selections=emptyMap(),target="")}},modifier=Modifier.fillMaxWidth()){Text("Сбросить координаты")}
         if(error.isNotBlank()) Text(error,color=p.accent2)
