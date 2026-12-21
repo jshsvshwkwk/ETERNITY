@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,10 +19,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -73,33 +74,47 @@ internal class SnowController(private val prefs: SharedPreferences) {
 internal val LocalSnowController = staticCompositionLocalOf<SnowController?> { null }
 
 internal class LandingRegistry {
-    internal data class Landing(val token: Any, val rect: Rect)
-    private val entries = LinkedHashMap<Any, Rect>()
-    
+    internal data class Landing(val token: Any, val rect: Rect, val navigation: Boolean)
+    private val entries = LinkedHashMap<Any, Landing>()
+    private var activeNavigationKey: String? = null
+
     var revision = 0L
         private set
     var snapshot: Array<Landing> = emptyArray()
         private set
+    fun selectNavigation(key: String?) {
+        if (activeNavigationKey == key) return
+        activeNavigationKey = key
+        if (entries.entries.removeAll { it.value.navigation }) refresh()
+    }
     fun update(token: Any, key: String, rect: Rect) {
-        if ((key.hashCode() and Int.MAX_VALUE) % 100 >= 72) return
+        val navigation = key.startsWith("nav-")
+        // Ignore a delayed layout callback from a tab that has already closed.
+        if (navigation && key != activeNavigationKey) return
+        if (!navigation && (key.hashCode() and Int.MAX_VALUE) % 100 >= 72) return
         if (rect.width < 12f || rect.height < 12f) { remove(token); return }
-        if (entries[token] == rect) return
-        entries[token] = rect
+        // The active navigation cell is always eligible, never randomly skipped.
+        // Remove the previous cell even if its disposal callback has not run yet.
+        val removed = navigation && entries.entries.removeAll { it.key !== token && it.value.navigation }
+        val next = Landing(token, rect, navigation)
+        if (!removed && entries[token] == next) return
+        entries[token] = next
         refresh()
     }
     fun remove(token: Any) { if (entries.remove(token) != null) refresh() }
     private fun refresh() {
-        snapshot = entries.map { Landing(it.key, it.value) }.toTypedArray()
+        // Keep the active tab within the engine's bounded landing budget.
+        snapshot = entries.values.sortedByDescending { it.navigation }.toTypedArray()
         revision++
     }
 }
 
 @Composable
-internal fun Modifier.snowLanding(key: String): Modifier {
+internal fun Modifier.snowLanding(key: String, active: Boolean = true): Modifier {
     val controller = LocalSnowController.current ?: return this
-    // No geometry callbacks at all when accumulation is disabled.
+    // No geometry callbacks at all when accumulation is disabled or this tab is inactive.
     val enabled by remember(controller) { derivedStateOf { controller.options.let { it.enabled && it.piles } } }
-    if (!enabled) return this
+    if (!enabled || !active) return this
     val token = remember(key) { Any() }
     DisposableEffect(controller, token) {
         onDispose { controller.registry.remove(token) }
@@ -177,28 +192,7 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
                 }
             }
         }
-        Text("Цвет", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        val colors = remember { listOf(-1, 0xff9bdcff.toInt(), 0xffc7b1ff.toInt(),
-            0xffffb5d7.toInt(), 0xffa6f1d0.toInt(), 0xffffd990.toInt(), 0xfffbfbfb.toInt()) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            colors.forEach { color ->
-                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Color(color))
-                    .border(if (o.color == color) 3.dp else 1.dp, if (o.color == color) accent else border, RoundedCornerShape(8.dp))
-                    .clickable { controller.change(controller.options.copy(color = color)) })
-            }
-        }
-        var hex by remember { mutableStateOf(String.format(java.util.Locale.ROOT, "#%06X", o.color and 0xffffff)) }
-        LaunchedEffect(o.color) {
-            if (hex.removePrefix("#").toIntOrNull(16) != (o.color and 0xffffff))
-                hex = String.format(java.util.Locale.ROOT, "#%06X", o.color and 0xffffff)
-        }
-        OutlinedTextField(value = hex, onValueChange = { raw ->
-            hex = raw.uppercase().filter { it == '#' || it in '0'..'9' || it in 'A'..'F' }.take(7)
-            val value = hex.removePrefix("#")
-            if (value.length == 6) value.toIntOrNull(16)?.let {
-                controller.change(controller.options.copy(color = it or 0xff000000.toInt()))
-            }
-        }, label = { Text("HEX") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        SnowColorSlider(controller, text, muted, border)
         SnowSlider("Размер", "${(o.radius * 10).roundToInt() / 10f} dp", o.radius, 1.5f..6f, text, accent,
             { controller.change(controller.options.copy(radius = it), false) }, controller::persist)
         SnowSlider("Количество", o.count.toString(), o.count.toFloat(), 20f..MAX_FLAKES.toFloat(), text, accent,
@@ -208,6 +202,33 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Кучки", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Switch(checked = o.piles, onCheckedChange = { controller.change(controller.options.copy(piles = it)) })
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SnowColorSlider(controller: SnowController, text: Color, muted: Color, border: Color) {
+    // Existing saved colors remain unchanged until the user moves the slider.
+    var position by remember(controller) { mutableFloatStateOf(SnowColorScale.positionOf(controller.options.color)) }
+    val gradient = remember { Brush.horizontalGradient(SnowColorScale.anchors.map { Color(it) }) }
+    val trackShape = RoundedCornerShape(8.dp)
+    Column {
+        Text("Цвет", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Slider(value = position, onValueChange = { value ->
+            position = value
+            controller.change(controller.options.copy(color = SnowColorScale.colorAt(value)), save = false)
+        }, modifier = Modifier.fillMaxWidth(), onValueChangeFinished = controller::persist,
+            thumb = {
+                Box(Modifier.size(24.dp).background(Color(controller.options.color), CircleShape)
+                    .border(3.dp, Color.White, CircleShape).border(1.dp, Color.Black, CircleShape))
+            }, track = {
+                Box(Modifier.fillMaxWidth().height(12.dp).clip(trackShape).background(gradient)
+                    .border(1.dp, border, trackShape))
+            })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Белый", color = muted, fontSize = 11.sp)
+            Text("Чёрный", color = muted, fontSize = 11.sp)
         }
     }
 }

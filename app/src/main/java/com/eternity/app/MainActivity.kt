@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -156,13 +157,7 @@ fun EternityApp(context: Context) {
                         popEnterTransition = { androidx.compose.animation.EnterTransition.None },
                         popExitTransition = { androidx.compose.animation.ExitTransition.None }) {
                         composable("home") { HomeScreen(nav) }
-                        composable("help") {
-                            val c = LocalPalette.current
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                                PageHeader("Информация", Icons.Outlined.HelpOutline) { nav.popBackStack() }
-                                InfoCard("Устройство", deviceRows(), c.text, c.muted, c.panel, c.border)
-                            }
-                        }
+                        composable("help") { InformationScreen(nav) }
                         composable("settings") { SettingsScreen(nav) }
                         composable("visual") { AppearanceScreen(nav, paletteName, overrides, glowStrength, glowSize, themeOpacity, activeIntensity,
                             onPreset = { paletteName = it; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().putString("palette", it).putFloat("glow_strength", .18f).putFloat("glow_size", .45f).putFloat("theme_opacity", 1f).putFloat("active_intensity", .75f).apply { keys.forEach { k -> remove("color_$k") } }.apply() },
@@ -182,7 +177,7 @@ fun EternityApp(context: Context) {
                         composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add, nav) }
                         composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart, nav) }
                         composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents, nav) }
-                        composable("about") { BasicScreen("ETERNITY 0.03", Icons.Outlined.AcUnit, nav) }
+                        composable("about") { AboutScreen(nav) }
                     }
                     }
                 }
@@ -196,7 +191,11 @@ fun EternityApp(context: Context) {
 private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
     val p = LocalPalette.current
     val backStack by nav.currentBackStackEntryAsState()
-    val selectedIndex = tabs.indexOfFirst { it.route == backStack?.destination?.route }
+    val currentRoute = backStack?.destination?.route
+    val activeTab = tabs.firstOrNull { it.route == currentRoute }
+    val snowController = LocalSnowController.current
+    SideEffect { snowController?.registry?.selectNavigation(activeTab?.let { "nav-${it.route}" }) }
+    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }
         .let { if (it < 0) 2 else it }
     val position = remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val trail = remember { mutableFloatStateOf(0f) }
@@ -301,7 +300,8 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
             tabs.forEachIndexed { index, tab ->
                 val selected = liveIndex == index
                 Column(
-                    Modifier.weight(1f).height(54.dp).snowLanding("nav-${tab.route}")
+                    Modifier.weight(1f).height(54.dp)
+                        .snowLanding("nav-${tab.route}", active = currentRoute == tab.route)
                         .clickable { open(index) }.padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -631,6 +631,76 @@ private fun SettingsScreen(nav: NavHostController) {
         PageHeader("Настройки", Icons.Outlined.Settings) { nav.popBackStack() }
         ActionCard(Icons.Outlined.Palette, "Настроить цвета") { nav.navigate("visual") }
         ActionCard(Icons.Outlined.Info, "О приложении") { nav.navigate("about") }
+    }
+}
+
+@Composable
+private fun InformationScreen(nav: NavHostController) {
+    val p = LocalPalette.current
+    val rows = deviceRows()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = maxHeight
+        val density = LocalDensity.current
+        var upperHeight by remember { mutableIntStateOf(0) }
+        val measuredHeight = with(density) { upperHeight.toDp() }
+        val cardHeight = if (upperHeight == 0) 164.dp
+            else (viewport - 36.dp - 11.dp - measuredHeight).coerceAtLeast(164.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { upperHeight = it.height },
+                verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                PageHeader("Информация", Icons.Outlined.HelpOutline) { nav.popBackStack() }
+                InfoCard("Устройство", rows, p.text, p.muted, p.panel, p.border)
+            }
+            EternityInfoCard(Modifier.fillMaxWidth().height(cardHeight)) {
+                nav.navigate("about") { launchSingleTop = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EternityInfoCard(modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier.clip(shape)
+        .background(Brush.linearGradient(listOf(p.panel2, p.panel, p.accent.copy(alpha = .14f))))
+        .border(1.dp, p.border, shape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        // Static orbital decoration: no animation, extra frame loop or blur layer.
+        Canvas(Modifier.matchParentSize()) {
+            val r = size.minDimension * .52f
+            val c = Offset(size.width * .87f, size.height * .25f)
+            for (i in 0..2) {
+                drawCircle(p.accent2.copy(alpha = .07f + i * .015f), radius = r * (1f + i * .35f),
+                    center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+            for (i in 0..5) {
+                val a = i * 1.0472f + .3f
+                drawCircle(p.accent2.copy(alpha = .32f), radius = (if (i % 2 == 0) 2f else 1f).dp.toPx(),
+                    center = Offset(c.x + cos(a) * r, c.y + sin(a) * r))
+            }
+        }
+        Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(15.dp))
+                .background(p.accent.copy(alpha = .13f)).border(1.dp, p.border, RoundedCornerShape(15.dp)),
+                contentAlignment = Alignment.Center) {
+                SnowflakeMark(Modifier.size(38.dp))
+            }
+            Text("ETERNITY", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("О приложении", color = p.accent2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Icon(Icons.Outlined.ArrowForward, contentDescription = null, tint = p.accent2, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutScreen(nav: NavHostController) {
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        PageHeader("ETERNITY 0.03", Icons.Outlined.AcUnit) { nav.popBackStack() }
+        // Intentionally empty: application information will be added later.
     }
 }
 

@@ -1,23 +1,7 @@
-# ETERNITY — handoff notes
+# ETERNITY — current update
 
-## Source selection
-The working tree was based on `ETERNITY-update5-scrubbing-optimized.zip`. The two uploaded source archives contain the same implementation for `Extras.kt`, `Snow.kt`, `ProfileData.kt`, and `app/build.gradle.kts`; their `MainActivity.kt` files differ in the bottom-navigation gesture implementation. The selected version is the one using `Animatable` for draw-time indicator motion and updating Compose state only when the discrete tab index changes. The alternate `dragX` implementation writes Compose state for every pointer event and was not selected.
+Base: the full `ETERNITY_fixed.zip` source archive, retaining the existing package, Gradle configuration, navigation, profile and GitHub Actions workflow. No new project was created. Displayed title `ETERNITY 0.03` and version `v 1.0` remain unchanged.
 
-The public GitHub `main` branch was also inspected. Its README identifies it as ETERNITY 1.2 and its `MainActivity.kt` is an earlier, materially different app shell. The uploaded 1.3 source archives are therefore the more advanced working baseline and were retained rather than replaced with the older repository version.
+Changes: active-route-only navigation snow landings (including rejection of stale layout callbacks), continuous RGB color slider for particles with the previous preference key, and a large adaptive information card opening an intentionally empty About screen. The general theme HEX controls are unchanged.
 
-## Changes in this handoff
-- Device information now uses guarded system-service access and explicit unavailable fallbacks.
-- The demo activity value `X` is no longer rendered as live user activity.
-- Snow animation runs only while the lifecycle is at least `STARTED`.
-- Snow particle count is clamped and accumulated snow is capped.
-- Added a HEX color input for snow, preserving existing presets and sliders.
-- README updated to describe the retained navigation implementation and added safeguards.
-
-## Verification
-- Source archive inspection and file-by-file comparison completed.
-- Kotlin compiler was run as a syntax smoke check. No parser diagnostics (`expecting`, unclosed syntax, or unexpected tokens) were reported. A full Kotlin compilation was not possible because Android/Compose dependencies are not installed in this environment.
-- `gradle --no-daemon assembleDebug` could not run: Gradle is not installed (`gradle: command not found`).
-- No Android SDK / emulator / connected device was available. Therefore Android lint, unit tests, APK build, and on-device gesture/performance testing remain unverified.
-- The separately uploaded APK was inspected as an existing prior artifact; it was not rebuilt from these modified sources and is not represented as the output of this work.
-
-No Git commit or push was performed.
+Verification: Kotlin PSI parser reported zero syntax errors in all five Kotlin source files. A JVM test compiled the actual color-scale and landing-registry logic and checked 10,001 scale samples, both endpoints, round trips, route switches and stale callbacks. The existing snow engine ran for 12,000 simulated frames using native drawing stubs; this is not a GPU benchmark. Gradle and Android SDK are not installed in the current environment, so full Android compilation, UI tests and real FPS remain unverified. No Git push was performed.
