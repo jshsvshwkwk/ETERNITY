@@ -26,6 +26,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -59,6 +62,43 @@ private val Presets = listOf(
     Palette("Голубая", Color(0xFF061018), Color(0xE0132C3B), Color(0xFF0B202C), Color(0xFF29B9E8), Color(0xFF9CEBFF), Color(0xFFF2FCFF), Color(0xFFA6C9D4), Color(0x6652C5E8)),
     Palette("Оранжевая", Color(0xFF160B04), Color(0xE0351D0B), Color(0xFF281407), Color(0xFFFF861F), Color(0xFFFFC078), Color(0xFFFFF7EF), Color(0xFFD6B69A), Color(0x66FF8A32))
 )
+private val ExtraPresets = listOf(
+    Triple("Изумруд", 0xFF18B981.toInt(), 0xFF8BF0C8.toInt()),
+    Triple("Ледяной", 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt()),
+    Triple("Аметист", 0xFFA78BFA.toInt(), 0xFFE9D5FF.toInt()),
+    Triple("Неон", 0xFFB7F000.toInt(), 0xFFE5FF8A.toInt()),
+    Triple("Киберпанк", 0xFFFF3CAC.toInt(), 0xFF784BA0.toInt()),
+    Triple("Лаванда", 0xFF9B8AFB.toInt(), 0xFFD8CCFF.toInt()),
+    Triple("Бирюза", 0xFF14B8A6.toInt(), 0xFF99F6E4.toInt()),
+    Triple("Рубин", 0xFFE11D48.toInt(), 0xFFFFA3B5.toInt()),
+    Triple("Сапфир", 0xFF2563EB.toInt(), 0xFF93C5FD.toInt()),
+    Triple("Медь", 0xFFB87333.toInt(), 0xFFF2C08B.toInt()),
+    Triple("Золото", 0xFFD4A017.toInt(), 0xFFFFE08A.toInt()),
+    Triple("Мята", 0xFF34D399.toInt(), 0xFFA7F3D0.toInt()),
+    Triple("Космос", 0xFF6366F1.toInt(), 0xFFC4B5FD.toInt()),
+    Triple("Закат", 0xFFFB7185.toInt(), 0xFFFDBA74.toInt()),
+    Triple("Арктика", 0xFF0EA5E9.toInt(), 0xFFA5F3FC.toInt()),
+    Triple("Графит", 0xFF64748B.toInt(), 0xFFCBD5E1.toInt()),
+    Triple("Лайм", 0xFF84CC16.toInt(), 0xFFD9F99D.toInt()),
+    Triple("Индиго", 0xFF4F46E5.toInt(), 0xFFA5B4FC.toInt()),
+    Triple("Коралловый", 0xFFFF6B6B.toInt(), 0xFFFFB4A2.toInt()),
+    Triple("Морская глубина", 0xFF0F766E.toInt(), 0xFF5EEAD4.toInt())
+)
+private fun makePreset(name: String, main: Int, light: Int): Palette {
+    val accent = Color(main)
+    val secondary = Color(light)
+    return Palette(
+        name, Color(0xFF07111D), Color(0xE0152638), Color(0xFF0C1B2B),
+        accent, secondary, Color(0xFFF4F8FC), Color(0xFFA8B8C8),
+        accent.copy(alpha = .38f),
+        runButton = accent, addButton = secondary.copy(alpha = .92f),
+        statsButton = accent.copy(red = (accent.red * .78f).coerceIn(0f,1f), green = (accent.green * .78f).coerceIn(0f,1f), blue = (accent.blue * .78f).coerceIn(0f,1f)),
+        icon = secondary, snowflake = secondary, active = accent, glow = accent,
+        snowflakesButton = Color(0xFF10263A), leadersButton = Color(0xFF132238),
+        navButton = accent, navIcon = secondary
+    )
+}
+private val AllPresets = Presets + ExtraPresets.map { makePreset(it.first, it.second, it.third) }
 private val LocalPalette = staticCompositionLocalOf { DefaultPalette }
 
 class MainActivity : ComponentActivity() {
@@ -76,7 +116,7 @@ fun EternityApp(context: Context) {
     var glowSize by remember { mutableFloatStateOf(prefs.getFloat("glow_size", .45f)) }
     var themeOpacity by remember { mutableFloatStateOf(prefs.getFloat("theme_opacity", 1f)) }
     var activeIntensity by remember { mutableFloatStateOf(prefs.getFloat("active_intensity", .75f)) }
-    val base = Presets.firstOrNull { it.name == paletteName } ?: DefaultPalette
+    val base = AllPresets.firstOrNull { it.name == paletteName } ?: DefaultPalette
     val palette = remember(base, overrides.toMap(), glowStrength, glowSize, themeOpacity, activeIntensity) {
         base.copy(
             bg = overrides["Фон приложения"] ?: base.bg,
@@ -110,25 +150,33 @@ fun EternityApp(context: Context) {
         CompositionLocalProvider(LocalPalette provides palette) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.bg, palette.bg.copy(alpha = .96f), palette.bg)))) {
                 Scaffold(containerColor = Color.Transparent, bottomBar = { BottomBar(nav, tabs) }) { padding ->
-                    NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+                    NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding),
+                        enterTransition = { androidx.compose.animation.fadeIn(tween(160)) },
+                        exitTransition = { androidx.compose.animation.fadeOut(tween(120)) },
+                        popEnterTransition = { androidx.compose.animation.fadeIn(tween(160)) },
+                        popExitTransition = { androidx.compose.animation.fadeOut(tween(120)) }) {
                         composable("home") { HomeScreen(nav) }
-                        composable("help") { BasicScreen("Информация", Icons.Outlined.HelpOutline) }
+                        composable("help") { BasicScreen("Информация", Icons.Outlined.HelpOutline, nav) }
                         composable("settings") { SettingsScreen(nav) }
-                        composable("visual") { AppearanceScreen(paletteName, overrides, glowStrength, glowSize, themeOpacity, activeIntensity,
+                        composable("visual") { AppearanceScreen(nav, paletteName, overrides, glowStrength, glowSize, themeOpacity, activeIntensity,
                             onPreset = { paletteName = it; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().putString("palette", it).putFloat("glow_strength", .18f).putFloat("glow_size", .45f).putFloat("theme_opacity", 1f).putFloat("active_intensity", .75f).apply(); keys.forEach { k -> prefs.edit().remove("color_$k").apply() } },
                             onApply = { key, color -> overrides[key] = color; prefs.edit().putInt("color_$key", color.toArgb()).apply() },
-                            onGlobal = { color -> keys.forEach { k -> overrides[k] = color }; prefs.edit().apply { keys.forEach { k -> putInt("color_$k", color.toArgb()) } }.apply() },
+                            onGlobal = { color ->
+                                val generated = globalColors(color)
+                                keys.forEach { k -> overrides[k] = generated[k] ?: color }
+                                prefs.edit().apply { keys.forEach { k -> putInt("color_$k", (generated[k] ?: color).toArgb()) } }.apply()
+                            },
                             onGlow = { glowStrength = it; prefs.edit().putFloat("glow_strength", it).apply() },
                             onGlowSize = { glowSize = it; prefs.edit().putFloat("glow_size", it).apply() },
                             onOpacity = { themeOpacity = it; prefs.edit().putFloat("theme_opacity", it).apply() },
                             onActive = { activeIntensity = it; prefs.edit().putFloat("active_intensity", it).apply() },
                             onReset = { paletteName = DefaultPalette.name; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().remove("palette").remove("glow_strength").remove("glow_size").remove("theme_opacity").remove("active_intensity").apply { keys.forEach { k -> remove("color_$k") } }.apply() }) }
                         composable("profile") { ProfileScreen(nav) }
-                        composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow) }
-                        composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add) }
-                        composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart) }
-                        composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents) }
-                        composable("about") { BasicScreen("ETERNITY 0.03", Icons.Outlined.AcUnit) }
+                        composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow, nav) }
+                        composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add, nav) }
+                        composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart, nav) }
+                        composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents, nav) }
+                        composable("about") { BasicScreen("ETERNITY 0.03", Icons.Outlined.AcUnit, nav) }
                     }
                 }
             }
@@ -142,18 +190,20 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val selectedIndex = tabs.indexOfFirst { it.route == current }.let { if (it < 0) 2 else it }
-    var liveIndex by remember(selectedIndex) { mutableIntStateOf(selectedIndex) }
+    var dragX by remember { mutableStateOf<Float?>(null) }
+    var dragIndex by remember { mutableIntStateOf(selectedIndex) }
+    val liveIndex = if (dragX != null) dragIndex else selectedIndex
     fun open(index: Int) {
-        val i = index.coerceIn(0, tabs.lastIndex)
-        liveIndex = i
-        if (tabs[i].route != current) {
-            nav.navigate(tabs[i].route) {
+        val route = tabs[index.coerceIn(0, tabs.lastIndex)].route
+        if (route != nav.currentDestination?.route) {
+            nav.navigate(route) {
                 launchSingleTop = true
                 popUpTo("home") { saveState = true }
                 restoreState = true
             }
         }
     }
+    val latestOpen by rememberUpdatedState(::open)
     val touchSlop = LocalViewConfiguration.current.touchSlop
     BoxWithConstraints(
         Modifier.fillMaxWidth()
@@ -166,38 +216,37 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var dragging = false
-                    var lastIndex = ((down.position.x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-                    val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        val horizontalTravel = kotlin.math.abs(change.position.x - down.position.x)
-                        if (!dragging && horizontalTravel > touchSlop) dragging = true
-                        if (dragging) {
-                            val x = change.position.x.coerceIn(0f, (size.width - 1).toFloat())
-                            val next = ((x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-                            if (next != lastIndex) {
-                                lastIndex = next
-                                liveIndex = next
-                                open(next)
+                    var last = -1
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial)
+                                .changes.firstOrNull { it.id == down.id } ?: break
+                            if (!dragging && kotlin.math.abs(change.position.x - down.position.x) > touchSlop) dragging = true
+                            if (dragging) {
+                                val x = change.position.x.coerceIn(0f, size.width - 1f)
+                                val next = (x / size.width * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
+                                dragX = x
+                                dragIndex = next
+                                if (next != last) { last = next; latestOpen(next) }
+                                change.consume()
                             }
-                            change.consume()
+                            if (!change.pressed) break
                         }
-                        if (!change.pressed) {
-                            if (dragging) open(lastIndex)
-                            break
-                        }
+                    } finally {
+                        dragX = null
                     }
                 }
             }
     ) {
         val cell = maxWidth / tabs.size
+        val finger = dragX?.let { with(LocalDensity.current) { it.toDp() } }
         val indicatorX by androidx.compose.animation.core.animateDpAsState(
-            targetValue = cell * liveIndex + 3.dp,
-            animationSpec = tween(110), label = "nav-indicator"
+            targetValue = (if (finger != null) (finger - cell / 2).coerceIn(0.dp, cell * (tabs.size - 1)) else cell * liveIndex) + 3.dp,
+            animationSpec = if (finger != null) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = 500f),
+            label = "nav-indicator"
         )
         Box(
-            Modifier.offset(x = indicatorX).width(cell - 6.dp).height(47.dp)
+            Modifier.offset(x = indicatorX).width(cell - 6.dp).height(54.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Brush.verticalGradient(listOf(p.navButton.copy(alpha = p.glowStrength), p.active.copy(alpha = .13f))))
                 .border(1.dp, p.active.copy(alpha = .48f), RoundedCornerShape(14.dp))
@@ -206,13 +255,13 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
             tabs.forEachIndexed { index, tab ->
                 val selected = liveIndex == index
                 Column(
-                    Modifier.weight(1f).height(47.dp).clickable { open(index) }.padding(vertical = 5.dp),
+                    Modifier.weight(1f).height(54.dp).clickable { open(index) }.padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(tab.icon, contentDescription = tab.label, tint = if (selected) p.navIcon else p.muted, modifier = Modifier.size(if (index == 2) 23.dp else 20.dp))
                     Spacer(Modifier.height(2.dp))
-                    Text(tab.label, color = if (selected) p.text else p.muted, fontSize = 8.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                    Text(tab.label, color = if (selected) p.text else p.muted, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false, lineHeight = 12.sp)
                 }
             }
         }
@@ -305,7 +354,7 @@ private fun LeadersCard(modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun AppearanceScreen(
-    paletteName: String, overrides: Map<String, Color>, glowStrength: Float,
+    nav: NavHostController, paletteName: String, overrides: Map<String, Color>, glowStrength: Float,
     glowSize: Float, themeOpacity: Float, activeIntensity: Float,
     onPreset: (String) -> Unit, onApply: (String, Color) -> Unit, onGlobal: (Color) -> Unit,
     onGlow: (Float) -> Unit, onGlowSize: (Float) -> Unit, onOpacity: (Float) -> Unit,
@@ -333,7 +382,7 @@ private fun AppearanceScreen(
     fun syncHexFromHsv() { hex = Color.hsv(hue, saturation, brightness).toHex() }
     fun currentElementColor(key: String): Color = overrides[key] ?: colorForKey(key, p)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        item { Text("Визуал", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+        item { PageHeader("Визуал", Icons.Outlined.Palette) { nav.popBackStack() } }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).padding(4.dp)) {
             listOf("Настройка", "Готовые цвета").forEachIndexed { i, label ->
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (innerTab == i) p.active.copy(alpha = .22f) else Color.Transparent).clickable { innerTab = i }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) { Text(label, color = if (innerTab == i) p.text else p.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
@@ -341,7 +390,7 @@ private fun AppearanceScreen(
         } }
         if (innerTab == 1) {
             item { Text("Готовые цветовые темы", color = p.accent2, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-            items(Presets.chunked(2)) { pair ->
+            items(AllPresets.chunked(2)) { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { preset ->
                         val selected = paletteName == preset.name && overrides.isEmpty()
@@ -434,31 +483,38 @@ private fun PalettePresetCard(preset: Palette, selected: Boolean, modifier: Modi
 
 @Composable
 private fun GlobalThemePreview(p: Palette, chosen: Color) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.panel)
-        .border(1.dp, p.border, RoundedCornerShape(17.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    val generated = globalColors(chosen)
+    val bg = generated["Фон приложения"] ?: p.bg
+    val panel = generated["Панели"] ?: p.panel
+    val card = generated["Карточки"] ?: p.panel2
+    val mainAccent = generated["Кнопка «Запустить»"] ?: chosen
+    val secondAccent = generated["Кнопка «Добавить скрипт»"] ?: p.accent2
+    val thirdAccent = generated["Кнопка «Статистика»"] ?: p.active
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(panel)
+        .border(1.dp, generated["Границы"] ?: p.border, RoundedCornerShape(17.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Предпросмотр приложения", color = p.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text("Как будет выглядеть глобальная тема", color = p.muted, fontSize = 10.sp)
             }
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(chosen.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Palette, null, tint = chosen, modifier = Modifier.size(19.dp))
+                Icon(Icons.Outlined.Palette, null, tint = mainAccent, modifier = Modifier.size(19.dp))
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).border(1.dp, chosen.copy(alpha = .45f), RoundedCornerShape(12.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).border(1.dp, mainAccent.copy(alpha = .45f), RoundedCornerShape(12.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("ETERNITY 0.03", color = chosen, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.AcUnit, null, tint = chosen, modifier = Modifier.size(18.dp))
+                Text("ETERNITY 0.03", color = mainAccent, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Outlined.AcUnit, null, tint = secondAccent, modifier = Modifier.size(18.dp))
             }
             listOf("Запустить", "Добавить скрипт", "Статистика").forEachIndexed { index, label ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.panel2).border(1.dp, chosen.copy(alpha = .30f), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (index == 0) chosen else p.accent2))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(card).border(1.dp, secondAccent.copy(alpha = .30f), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (index == 0) mainAccent else if (index == 1) secondAccent else thirdAccent))
                     Spacer(Modifier.width(8.dp)); Text(label, color = p.text, fontSize = 11.sp, modifier = Modifier.weight(1f))
                     Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(15.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.panel).padding(7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf(Icons.Outlined.HelpOutline, Icons.Outlined.Settings, Icons.Outlined.Home, Icons.Outlined.Palette, Icons.Outlined.PersonOutline).forEach { icon -> Icon(icon, null, tint = chosen, modifier = Modifier.size(16.dp)) }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(panel).padding(7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf(Icons.Outlined.HelpOutline, Icons.Outlined.Settings, Icons.Outlined.Home, Icons.Outlined.Palette, Icons.Outlined.PersonOutline).forEachIndexed { index, icon -> Icon(icon, null, tint = if (index % 2 == 0) secondAccent else thirdAccent, modifier = Modifier.size(16.dp)) }
             }
         }
     }
@@ -478,6 +534,34 @@ private fun EffectSlider(title: String, value: Float, description: String, onCha
     }
 }
 
+private fun globalColors(seed: Color): Map<String, Color> {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(seed.toArgb(), hsv)
+    val h = hsv[0]
+    val sat = hsv[1].coerceAtMost(.9f) // gray/white/black stay neutral
+    fun c(hueShift: Float, s: Float, v: Float, alpha: Float = 1f) =
+        Color.hsv((h + hueShift + 360f) % 360f, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)).copy(alpha = alpha)
+    return mapOf(
+        "Фон приложения" to c(0f, sat * .65f, .065f),
+        "Панели" to c(-8f, sat * .55f, .16f, .92f),
+        "Карточки" to c(8f, sat * .5f, .12f),
+        "Кнопка «Запустить»" to c(0f, sat, .88f),
+        "Кнопка «Добавить скрипт»" to c(18f, sat * .8f, .72f),
+        "Кнопка «Статистика»" to c(-18f, sat * .75f, .62f),
+        "Основной текст" to Color(0xFFF4F7FC),
+        "Дополнительный текст" to Color(0xFFACBBD0),
+        "Иконки" to c(28f, sat * .55f, 1f),
+        "Снежинки" to c(14f, sat * .3f, 1f),
+        "Границы" to c(0f, sat * .72f, .8f, .42f),
+        "Активные элементы" to c(0f, sat, .9f),
+        "Свечение" to c(12f, sat, 1f, .85f),
+        "Кнопка «Снежинки»" to c(-18f, sat * .55f, .18f),
+        "Кнопка «Лидеры»" to c(30f, sat * .52f, .21f),
+        "Кнопки хотбара" to c(0f, sat * .85f, .52f),
+        "Иконки хотбара" to c(35f, sat * .5f, 1f)
+    )
+}
+
 private fun colorForKey(key: String, p: Palette): Color = when (key) {
     "Фон приложения" -> p.bg; "Панели" -> p.panel; "Карточки" -> p.panel2
     "Кнопка «Запустить»" -> p.runButton; "Кнопка «Добавить скрипт»" -> p.addButton; "Кнопка «Статистика»" -> p.statsButton
@@ -491,29 +575,149 @@ private fun colorForKey(key: String, p: Palette): Color = when (key) {
 private fun SettingsScreen(nav: NavHostController) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text("Настройки", color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        PageHeader("Настройки", Icons.Outlined.Settings) { nav.popBackStack() }
         ActionCard(Icons.Outlined.Palette, "Настроить цвета") { nav.navigate("visual") }
         ActionCard(Icons.Outlined.Info, "О приложении") { nav.navigate("about") }
     }
 }
 
 @Composable
-private fun ProfileScreen(nav: NavHostController) {
+private fun PageHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onBack: () -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text("Профиль", color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        ActionCard(Icons.Outlined.Settings, "Настройки") { nav.navigate("settings") }
-        ActionCard(Icons.Outlined.Palette, "Визуал") { nav.navigate("visual") }
-        ActionCard(Icons.Outlined.Info, "О приложении") { nav.navigate("about") }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(p.panel).border(1.dp, p.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", tint = p.accent2)
+        }
+        Spacer(Modifier.width(5.dp))
+        Icon(icon, contentDescription = null, tint = p.accent2, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(title, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun BasicScreen(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun ProfileScreen(nav: NavHostController) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(icon, null, tint = p.accent2, modifier = Modifier.size(27.dp)); Text(title, color = p.text, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
-        Box(Modifier.fillMaxWidth().height(105.dp).clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Text(title, color = p.muted, fontSize = 15.sp) }
+    val clipboard = LocalClipboardManager.current
+    val repository: ProfileRepository = remember { DemoProfileRepository() }
+    val profile = remember(repository) { repository.profile() }
+    val history = profile.history
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 14.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { PageHeader("Профиль", Icons.Outlined.PersonOutline) { nav.popBackStack() } }
+        item {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(Brush.horizontalGradient(listOf(p.panel, p.panel2)))
+                    .border(1.dp, p.border, RoundedCornerShape(18.dp)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(62.dp).clip(RoundedCornerShape(18.dp))
+                        .background(p.accent.copy(alpha = .17f))
+                        .border(1.dp, p.accent.copy(alpha = .5f), RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center
+                ) { SnowflakeMark(Modifier.size(42.dp)) }
+                Spacer(Modifier.width(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(profile.username, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Уровень ${profile.level}", color = p.accent2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel)
+                    .border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Данные аккаунта", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                ProfileInfoRow("HWID", profile.hwid, p, trailing = {
+                    IconButton(onClick = { clipboard.setText(AnnotatedString(profile.hwid)) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Копировать HWID", tint = p.accent2, modifier = Modifier.size(18.dp))
+                    }
+                })
+                ProfileInfoRow("Ключ выдан", profile.keyIssued, p)
+                ProfileInfoRow("Снежинки", profile.snowflakes, p)
+                ProfileInfoRow("Место в рейтинге", profile.leaderboardPosition, p)
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel)
+                    .border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Подписка", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(profile.subscriptionStatus, color = p.accent2, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Осталось дней", color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(profile.subscriptionDaysLeft, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)).background(p.panel2))
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel)
+                    .border(1.dp, p.border, RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("История подписок", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.History, contentDescription = null, tint = p.accent2, modifier = Modifier.size(20.dp))
+                }
+                history.forEachIndexed { index, item ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(p.accent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = p.accent2, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Подписка ${index + 1}", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Период: ${item.period} · ${item.price}", color = p.muted, fontSize = 10.sp)
+                        }
+                        Text(item.status, color = p.accent2, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (index != history.lastIndex) Divider(color = p.border.copy(alpha = .55f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileInfoRow(
+    label: String,
+    value: String,
+    p: Palette,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(value, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        if (trailing != null) trailing()
+    }
+}
+
+@Composable
+private fun BasicScreen(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, nav: NavHostController) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PageHeader(title, icon) { nav.popBackStack() }
+        Box(Modifier.fillMaxWidth().height(105.dp).clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = p.accent2, modifier = Modifier.size(30.dp))
+        }
     }
 }
 
