@@ -30,6 +30,7 @@ class TradeCaptureService : Service() {
     private var params: WindowManager.LayoutParams?=null
     private var picker: FrameLayout?=null
     private var pickerBitmap: Bitmap?=null
+    private var crosshair: View?=null
     private var panelText: TextView?=null
     private var play: TextView?=null
     private var collapsed=false
@@ -76,14 +77,14 @@ class TradeCaptureService : Service() {
             display=p.createVirtualDisplay("ETERNITY",f.width,f.height,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,f.reader.surface,null,main)
             displayManager.registerDisplayListener(displayListener,main)
             val mode=intent.getStringExtra("mode")?:"panel";pickerMode=mode!="panel";selectedField=TradeField.entries.firstOrNull{mode=="field:${it.name}"}
-            opacity=TradeStore.read(this).opacity;live=true;buildPanel()
+            opacity=TradeStore.read(this).opacity;live=true;buildPanel();if(pickerMode)main.postDelayed({takeSnapshot()},500)
         }catch(e:Exception){Toast.makeText(this,e.message?:"Ошибка захвата",Toast.LENGTH_LONG).show();stopSelf()}
         return START_NOT_STICKY
     }
     private fun dp(v:Int)=(v*density).roundToInt()
     private fun bg(color:Int,stroke:Int,r:Int=14)=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat();setStroke(dp(1).coerceAtLeast(1),stroke)}
-    private fun label(text:String,size:Float=13f,color:Int=palette!!.text.toArgb())=TextView(this).apply{this.text=text;textSize=size;setTextColor(color);gravity=Gravity.CENTER;setPadding(dp(6),dp(6),dp(6),dp(6))}
-    private fun button(text:String,action:()->Unit)=label(text,14f,palette!!.accent2.toArgb()).apply{background=bg(palette!!.panel2.toArgb(),palette!!.border.toArgb(),10);minHeight=dp(38);setOnClickListener{action()}}
+    private fun label(text:String,size:Float=13f,color:Int=palette!!.text.toArgb())=TextView(this).apply{this.text=text;textSize=size;setTextColor(color);gravity=Gravity.CENTER;setPadding(dp(3),dp(3),dp(3),dp(3))}
+    private fun button(text:String,action:()->Unit)=label(text,14f,palette!!.accent2.toArgb()).apply{background=bg(palette!!.panel2.toArgb(),palette!!.border.toArgb(),10);minHeight=dp(32);setOnClickListener{action()}}
     private fun row()=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
     private fun addWeighted(row:LinearLayout,v:View){row.addView(v,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
     private fun buildPanel(){
@@ -96,7 +97,7 @@ class TradeCaptureService : Service() {
         val header=row();val title=label(if(collapsed) "❄" else if(pickerMode) "Пипетка" else "0.03 ETERNITY",if(collapsed) 22f else 14f,p.accent2.toArgb()).apply{setTypeface(null,Typeface.BOLD)}
         header.addView(title,LinearLayout.LayoutParams(0,-2,1f));drag(title)
         if(collapsed){title.setOnClickListener{collapsed=false;buildPanel()}}
-        else {header.addView(button("−"){collapsed=true;showOpacity=false;buildPanel()},LinearLayout.LayoutParams(dp(38),-2));header.addView(button("×"){stopSelf()},LinearLayout.LayoutParams(dp(38),-2))}
+        else {header.addView(button("−"){collapsed=true;showOpacity=false;buildPanel()},LinearLayout.LayoutParams(dp(30),-2));header.addView(button("×"){stopSelf()},LinearLayout.LayoutParams(dp(30),-2))}
         content.addView(header)
         if(!collapsed){
             if(pickerMode){
@@ -107,7 +108,7 @@ class TradeCaptureService : Service() {
             }
             if(showOpacity){val seek=SeekBar(this).apply{max=65;progress=((opacity-.35f)*100).roundToInt().coerceIn(0,65);setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean){if(user){opacity=.35f+v/100f;root?.alpha=opacity}};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){TradeStore.update(this@TradeCaptureService){it.copy(opacity=opacity)}}})};content.addView(seek)}
         }
-        val width=dp(if(collapsed)58 else 220).coerceAtMost(f.width)
+        val width=dp(if(collapsed)48 else 184).coerceAtMost(f.width)
         val lp=WindowManager.LayoutParams(width,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;x=(old?.x?:dp(12)).coerceIn(0,(f.width-width).coerceAtLeast(0));y=(old?.y?:dp(70)).coerceIn(0,(f.height-dp(60)).coerceAtLeast(0))}
         params=lp;box.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->refreshBounds()};wm.addView(box,lp);box.post{refreshBounds()}
     }
@@ -134,19 +135,30 @@ class TradeCaptureService : Service() {
         main.postDelayed({if(stopped)return@postDelayed;val bmp=if(f.fresh(seq))f.snapshot() else null;takingSnapshot=false;if(bmp==null){root?.visibility=View.VISIBLE;refreshBounds();Toast.makeText(this,"Нет свежего кадра",Toast.LENGTH_SHORT).show()}else{removePanel();openPicker(bmp,target)}},250)
     }
     private fun openPicker(bitmap:Bitmap,target:String){
-        pickerBitmap=bitmap;val p=palette?:overlayPalette(this);val outer=FrameLayout(this);picker=outer;outer.setBackgroundColor(Color.BLACK)
-        val column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};outer.addView(column,FrameLayout.LayoutParams(-1,-1))
-        val readout=label("",13f);val swatch=View(this);val head=row();head.addView(swatch,LinearLayout.LayoutParams(dp(28),dp(28)));head.addView(readout,LinearLayout.LayoutParams(0,-2,1f));head.addView(button("×"){closePicker()},LinearLayout.LayoutParams(dp(40),-2));column.addView(head)
-        val fieldButton=button(selectedField?.title?:"Координаты / цвет"){}
-        fieldButton.setOnClickListener{val entries=listOf<TradeField?>(null)+TradeField.entries;selectedField=entries[(entries.indexOf(selectedField)+1)%entries.size];fieldButton.text=selectedField?.title?:"Координаты / цвет"; (column.getChildAt(2) as PixelPickerView).resetRect()}
-        column.addView(fieldButton)
-        val view=PixelPickerView(this,bitmap,{selectedField?.kind==2}){s->readout.text="${s.x}, ${s.y}  ·  #%06X".format(s.color and 0xffffff);swatch.setBackgroundColor(s.color)}
-        column.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-        val actions=row();addWeighted(actions,button("XY"){copy("${view.selection.x}, ${view.selection.y}")});addWeighted(actions,button("HEX"){copy("#%06X".format(view.selection.color and 0xffffff))});addWeighted(actions,button("RGB"){val c=view.selection.color;copy("${Color.red(c)}, ${Color.green(c)}, ${Color.blue(c)}")});addWeighted(actions,button("✓"){val field=selectedField;if(field==null){closePicker();return@button};val s=view.selection;if(!s.valid(field,bitmap.width,bitmap.height)){Toast.makeText(this,"Выдели область",Toast.LENGTH_SHORT).show();return@button};TradeStore.update(this){old->val same=old.width==bitmap.width&&old.height==bitmap.height&&(old.target==target||target.isBlank()||old.target.isBlank());old.copy(width=bitmap.width,height=bitmap.height,target=target.ifBlank{if(same)old.target else ""},selections=(if(same)old.selections else emptyMap())+(field to s))};closePicker()});column.addView(actions)
-        outer.setBackgroundColor(p.panel2.copy(alpha=1f).toArgb())
-        val lp=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT};wm.addView(outer,lp)
+        pickerBitmap=bitmap;val p=palette?:overlayPalette(this)
+        val outer=FrameLayout(this);picker=outer;outer.background=bg(p.panel.copy(alpha=1f).toArgb(),p.border.toArgb())
+        val column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(5),dp(5),dp(5),dp(5))};outer.addView(column)
+        val readout=label("",12f);val swatch=View(this)
+        val marker=object:View(this){val pen=Paint(Paint.ANTI_ALIAS_FLAG);override fun onDraw(c:Canvas){val x=width/2f;val y=height/2f;for(col in listOf(Color.BLACK,Color.WHITE)){pen.color=col;pen.strokeWidth=dp(if(col==Color.BLACK)4 else 2).toFloat();pen.style=Paint.Style.STROKE;c.drawCircle(x,y,dp(8).toFloat(),pen);c.drawLine(x-dp(18),y,x-dp(8),y,pen);c.drawLine(x+dp(8),y,x+dp(18),y,pen);c.drawLine(x,y-dp(18),x,y-dp(8),pen);c.drawLine(x,y+dp(8),x,y+dp(18),pen)}}}
+        crosshair=marker
+        val flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        val mp=WindowManager.LayoutParams(dp(42),dp(42),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;x=bitmap.width/2-dp(21);y=bitmap.height/2-dp(21)}
+        var sx=bitmap.width/2;var sy=bitmap.height/2;var anchor:Point?=null
+        val zoom=object:View(this){val pen=Paint();override fun onDraw(c:Canvas){val n=15;val step=width.toFloat()/n;for(j in 0 until n)for(i in 0 until n){pen.color=bitmap.getPixel((sx+i-7).coerceIn(0,bitmap.width-1),(sy+j-7).coerceIn(0,bitmap.height-1));c.drawRect(i*step,j*step,(i+1)*step,(j+1)*step,pen)};pen.color=Color.WHITE;pen.style=Paint.Style.STROKE;pen.strokeWidth=2f;c.drawRect(7*step,7*step,8*step,8*step,pen);pen.style=Paint.Style.FILL}}
+        fun update(){val color=bitmap.getPixel(sx,sy);readout.text="$sx, $sy  ·  #%06X".format(color and 0xffffff);swatch.setBackgroundColor(color);zoom.invalidate()}
+        marker.setOnTouchListener(object:View.OnTouchListener{var dx=0f;var dy=0f;override fun onTouch(v:View,e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{dx=e.rawX-sx;dy=e.rawY-sy};MotionEvent.ACTION_MOVE->{sx=(e.rawX-dx).toInt().coerceIn(0,bitmap.width-1);sy=(e.rawY-dy).toInt().coerceIn(0,bitmap.height-1);mp.x=sx-dp(21);mp.y=sy-dp(21);wm.updateViewLayout(marker,mp);update()}};return true}})
+        val top=row();top.addView(zoom,LinearLayout.LayoutParams(dp(78),dp(78)))
+        val buttons=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};top.addView(buttons,LinearLayout.LayoutParams(0,-2,1f))
+        val r1=row();addWeighted(r1,button("XY"){copy("$sx, $sy")});addWeighted(r1,button("HEX"){copy("#%06X".format(bitmap.getPixel(sx,sy) and 0xffffff))});buttons.addView(r1)
+        val r2=row();addWeighted(r2,button("RGB"){val c=bitmap.getPixel(sx,sy);copy("${Color.red(c)}, ${Color.green(c)}, ${Color.blue(c)}")});addWeighted(r2,button("×"){closePicker()});buttons.addView(r2);column.addView(top)
+        val info=row();info.addView(swatch,LinearLayout.LayoutParams(dp(20),dp(20)));info.addView(readout,LinearLayout.LayoutParams(0,-2,1f));column.addView(info)
+        val fieldButton=button(selectedField?.title?:"Выбрать поле"){};fieldButton.setOnClickListener{val entries=listOf<TradeField?>(null)+TradeField.entries;selectedField=entries[(entries.indexOf(selectedField)+1)%entries.size];anchor=null;fieldButton.text=selectedField?.title?:"Выбрать поле"};column.addView(fieldButton)
+        val bottom=row();addWeighted(bottom,button("↻"){closePicker();takeSnapshot()});addWeighted(bottom,button("✓"){val field=selectedField?:return@button;val a=anchor;if(field.kind==2&&a==null){anchor=Point(sx,sy);Toast.makeText(this,"Выбери второй угол",Toast.LENGTH_SHORT).show();return@button};val c=bitmap.getPixel(sx,sy);val selection=if(field.kind==2&&a!=null)TradeSelection(min(a.x,sx),min(a.y,sy),max(a.x,sx)+1,max(a.y,sy)+1,c)else TradeSelection(sx,sy,color=c);if(!selection.valid(field,bitmap.width,bitmap.height))return@button;TradeStore.update(this){old->val same=old.width==bitmap.width&&old.height==bitmap.height&&(old.target==target||target.isBlank()||old.target.isBlank());old.copy(width=bitmap.width,height=bitmap.height,target=target.ifBlank{if(same)old.target else ""},selections=(if(same)old.selections else emptyMap())+(field to selection))};closePicker()});column.addView(bottom)
+        val lp=WindowManager.LayoutParams(dp(208).coerceAtMost(bitmap.width),-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,flags,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.LEFT;x=dp(8);y=(bitmap.height-dp(220)).coerceAtLeast(0)}
+        readout.setOnTouchListener(object:View.OnTouchListener{var x=0;var y=0;var dx=0f;var dy=0f;override fun onTouch(v:View,e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{x=lp.x;y=lp.y;dx=e.rawX;dy=e.rawY};MotionEvent.ACTION_MOVE->{lp.x=(x+(e.rawX-dx).toInt()).coerceIn(0,(bitmap.width-outer.width).coerceAtLeast(0));lp.y=(y+(e.rawY-dy).toInt()).coerceIn(0,(bitmap.height-outer.height).coerceAtLeast(0));wm.updateViewLayout(outer,lp)}};return true}})
+        wm.addView(marker,mp);wm.addView(outer,lp);update()
     }
     private fun copy(s:String){(getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ETERNITY",s))}
-    private fun closePicker(){picker?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};picker=null;pickerBitmap?.recycle();pickerBitmap=null;if(!stopped)buildPanel()}
+    private fun closePicker(){crosshair?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};crosshair=null;picker?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};picker=null;pickerBitmap?.recycle();pickerBitmap=null;if(!stopped)buildPanel()}
     override fun onDestroy(){stopped=true;live=false;running.set(false);main.removeCallbacksAndMessages(null);closePicker();removePanel();try{displayManager.unregisterDisplayListener(displayListener)}catch(_:Exception){};display?.release();projection?.unregisterCallback(projectionCallback);projection?.stop();frames?.close();captureThread.quitSafely();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy()}
 }
