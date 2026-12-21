@@ -40,7 +40,8 @@ private data class Palette(
     val accent: Color, val accent2: Color, val text: Color, val muted: Color, val border: Color,
     val runButton: Color = accent, val addButton: Color = accent, val statsButton: Color = accent,
     val icon: Color = accent2, val snowflake: Color = accent2, val active: Color = accent,
-    val glow: Color = accent, val glowStrength: Float = .18f
+    val glow: Color = accent, val glowStrength: Float = .18f,
+    val snowflakesButton: Color = panel, val leadersButton: Color = panel, val navButton: Color = accent, val navIcon: Color = accent2
 )
 private val DefaultPalette = Palette("Eternity Blue", Color(0xFF030712), Color(0xD9102035), Color(0xF00B1728), Color(0xFF258BFF), Color(0xFF79C9FF), Color(0xFFF4F8FF), Color(0xFF9BB0C8), Color(0x663B8BD0))
 private val Presets = listOf(
@@ -69,15 +70,18 @@ private data class Tab(val route: String, val label: String, val icon: androidx.
 fun EternityApp(context: Context) {
     val prefs = remember { context.getSharedPreferences("eternity_theme", Context.MODE_PRIVATE) }
     var paletteName by remember { mutableStateOf(prefs.getString("palette", DefaultPalette.name) ?: DefaultPalette.name) }
-    val keys = remember { listOf("Фон приложения", "Панели", "Карточки", "Кнопка «Запустить»", "Кнопка «Добавить скрипт»", "Кнопка «Статистика»", "Основной текст", "Дополнительный текст", "Иконки", "Снежинки", "Границы", "Активные элементы", "Свечение") }
+    val keys = remember { listOf("Фон приложения", "Панели", "Карточки", "Кнопка «Запустить»", "Кнопка «Добавить скрипт»", "Кнопка «Статистика»", "Основной текст", "Дополнительный текст", "Иконки", "Снежинки", "Границы", "Активные элементы", "Свечение", "Кнопка «Снежинки»", "Кнопка «Лидеры»", "Кнопки хотбара", "Иконки хотбара") }
         val overrides = remember { mutableStateMapOf<String, Color>().apply { keys.forEach { key -> prefs.getInt("color_$key", 0).takeIf { it != 0 }?.let { put(key, Color(it)) } } } }
     var glowStrength by remember { mutableFloatStateOf(prefs.getFloat("glow_strength", .18f)) }
+    var glowSize by remember { mutableFloatStateOf(prefs.getFloat("glow_size", .45f)) }
+    var themeOpacity by remember { mutableFloatStateOf(prefs.getFloat("theme_opacity", 1f)) }
+    var activeIntensity by remember { mutableFloatStateOf(prefs.getFloat("active_intensity", .75f)) }
     val base = Presets.firstOrNull { it.name == paletteName } ?: DefaultPalette
-    val palette = remember(base, overrides.toMap(), glowStrength) {
+    val palette = remember(base, overrides.toMap(), glowStrength, glowSize, themeOpacity, activeIntensity) {
         base.copy(
             bg = overrides["Фон приложения"] ?: base.bg,
-            panel = overrides["Панели"] ?: base.panel,
-            panel2 = overrides["Карточки"] ?: base.panel2,
+            panel = (overrides["Панели"] ?: base.panel).copy(alpha = (overrides["Панели"] ?: base.panel).alpha * themeOpacity),
+            panel2 = (overrides["Карточки"] ?: base.panel2).copy(alpha = (overrides["Карточки"] ?: base.panel2).alpha * themeOpacity),
             runButton = overrides["Кнопка «Запустить»"] ?: base.runButton,
             addButton = overrides["Кнопка «Добавить скрипт»"] ?: base.addButton,
             statsButton = overrides["Кнопка «Статистика»"] ?: base.statsButton,
@@ -86,11 +90,15 @@ fun EternityApp(context: Context) {
             icon = overrides["Иконки"] ?: base.icon,
             snowflake = overrides["Снежинки"] ?: base.snowflake,
             border = overrides["Границы"] ?: base.border,
-            active = overrides["Активные элементы"] ?: base.active,
+            active = (overrides["Активные элементы"] ?: base.active).copy(alpha = activeIntensity),
             glow = overrides["Свечение"] ?: base.glow,
+            snowflakesButton = overrides["Кнопка «Снежинки»"] ?: base.snowflakesButton,
+            leadersButton = overrides["Кнопка «Лидеры»"] ?: base.leadersButton,
+            navButton = overrides["Кнопки хотбара"] ?: base.navButton,
+            navIcon = overrides["Иконки хотбара"] ?: base.navIcon,
             accent = overrides["Активные элементы"] ?: base.accent,
             accent2 = overrides["Иконки"] ?: base.accent2,
-            glowStrength = glowStrength
+            glowStrength = glowStrength * glowSize
         )
     }
     val nav = rememberNavController()
@@ -106,12 +114,15 @@ fun EternityApp(context: Context) {
                         composable("home") { HomeScreen(nav) }
                         composable("help") { BasicScreen("Информация", Icons.Outlined.HelpOutline) }
                         composable("settings") { SettingsScreen(nav) }
-                        composable("visual") { AppearanceScreen(paletteName, overrides, glowStrength,
-                            onPreset = { paletteName = it; overrides.clear(); glowStrength = .18f; prefs.edit().putString("palette", it).putFloat("glow_strength", .18f).apply(); keys.forEach { k -> prefs.edit().remove("color_$k").apply() } },
+                        composable("visual") { AppearanceScreen(paletteName, overrides, glowStrength, glowSize, themeOpacity, activeIntensity,
+                            onPreset = { paletteName = it; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().putString("palette", it).putFloat("glow_strength", .18f).putFloat("glow_size", .45f).putFloat("theme_opacity", 1f).putFloat("active_intensity", .75f).apply(); keys.forEach { k -> prefs.edit().remove("color_$k").apply() } },
                             onApply = { key, color -> overrides[key] = color; prefs.edit().putInt("color_$key", color.toArgb()).apply() },
                             onGlobal = { color -> keys.forEach { k -> overrides[k] = color }; prefs.edit().apply { keys.forEach { k -> putInt("color_$k", color.toArgb()) } }.apply() },
                             onGlow = { glowStrength = it; prefs.edit().putFloat("glow_strength", it).apply() },
-                            onReset = { paletteName = DefaultPalette.name; overrides.clear(); glowStrength = .18f; prefs.edit().remove("palette").remove("glow_strength").apply { keys.forEach { k -> remove("color_$k") } }.apply() }) }
+                            onGlowSize = { glowSize = it; prefs.edit().putFloat("glow_size", it).apply() },
+                            onOpacity = { themeOpacity = it; prefs.edit().putFloat("theme_opacity", it).apply() },
+                            onActive = { activeIntensity = it; prefs.edit().putFloat("active_intensity", it).apply() },
+                            onReset = { paletteName = DefaultPalette.name; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().remove("palette").remove("glow_strength").remove("glow_size").remove("theme_opacity").remove("active_intensity").apply { keys.forEach { k -> remove("color_$k") } }.apply() }) }
                         composable("profile") { ProfileScreen(nav) }
                         composable("scanner") { BasicScreen("Запустить", Icons.Outlined.PlayArrow) }
                         composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add) }
@@ -146,7 +157,7 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
     val touchSlop = LocalViewConfiguration.current.touchSlop
     BoxWithConstraints(
         Modifier.fillMaxWidth()
-            .padding(start = 13.dp, end = 13.dp, top = 5.dp, bottom = 11.dp)
+            .padding(start = 13.dp, end = 13.dp, top = 5.dp, bottom = 104.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.verticalGradient(listOf(p.panel.copy(alpha = .96f), p.panel2.copy(alpha = .98f))))
             .border(1.dp, p.border, RoundedCornerShape(20.dp))
@@ -155,21 +166,25 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var dragging = false
-                    var last = ((down.position.x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-                    var pointerId = down.id
+                    var lastIndex = ((down.position.x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
+                    val pointerId = down.id
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (change.pressed) {
-                            val delta = change.positionChange()
-                            if (!dragging && (kotlin.math.abs(change.position.x - down.position.x) > touchSlop || kotlin.math.abs(change.position.y - down.position.y) > touchSlop)) dragging = true
-                            if (dragging) {
-                                val next = ((change.position.x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-                                if (next != last) { last = next; liveIndex = next }
-                                change.consume()
+                        val horizontalTravel = kotlin.math.abs(change.position.x - down.position.x)
+                        if (!dragging && horizontalTravel > touchSlop) dragging = true
+                        if (dragging) {
+                            val x = change.position.x.coerceIn(0f, (size.width - 1).toFloat())
+                            val next = ((x / size.width) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
+                            if (next != lastIndex) {
+                                lastIndex = next
+                                liveIndex = next
+                                open(next)
                             }
-                        } else {
-                            if (dragging) open(last)
+                            change.consume()
+                        }
+                        if (!change.pressed) {
+                            if (dragging) open(lastIndex)
                             break
                         }
                     }
@@ -184,7 +199,7 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
         Box(
             Modifier.offset(x = indicatorX).width(cell - 6.dp).height(47.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Brush.verticalGradient(listOf(p.glow.copy(alpha = p.glowStrength), p.active.copy(alpha = .13f))))
+                .background(Brush.verticalGradient(listOf(p.navButton.copy(alpha = p.glowStrength), p.active.copy(alpha = .13f))))
                 .border(1.dp, p.active.copy(alpha = .48f), RoundedCornerShape(14.dp))
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +210,7 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(tab.icon, contentDescription = tab.label, tint = if (selected) p.icon else p.muted, modifier = Modifier.size(if (index == 2) 23.dp else 20.dp))
+                    Icon(tab.icon, contentDescription = tab.label, tint = if (selected) p.navIcon else p.muted, modifier = Modifier.size(if (index == 2) 23.dp else 20.dp))
                     Spacer(Modifier.height(2.dp))
                     Text(tab.label, color = if (selected) p.text else p.muted, fontSize = 8.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
                 }
@@ -209,7 +224,7 @@ private fun HomeScreen(nav: NavHostController) {
     val p = LocalPalette.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header { nav.navigate("about") } }
-        item { Spacer(Modifier.height(23.dp)) }
+        item { Spacer(Modifier.height(43.dp)) }
         item { ActionCard(Icons.Outlined.PlayArrow, "Запустить") { nav.navigate("scanner") } }
         item { ActionCard(Icons.Outlined.Add, "Добавить скрипт") { nav.navigate("add_script") } }
         item { ActionCard(Icons.Outlined.BarChart, "Статистика") { nav.navigate("stats") } }
@@ -224,7 +239,7 @@ private fun Header(onClick: () -> Unit) {
         .border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)).background(p.accent.copy(alpha = .15f)), contentAlignment = Alignment.Center) { SnowflakeMark(Modifier.size(34.dp)) }
-            Text("v 1.3", color = p.accent2, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(p.accent.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 6.dp))
+            Text("v 1.0", color = p.accent2, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(p.accent.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 6.dp))
         }
         Text("ETERNITY 0.03", color = p.text, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = .3.sp)
     }
@@ -258,7 +273,7 @@ private fun ActionCard(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 @Composable
 private fun SnowflakesCard(modifier: Modifier, count: Int) {
     val p = LocalPalette.current
-    Row(modifier.height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.snowflakesButton).border(1.dp, p.border, RoundedCornerShape(13.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         FallingSnowIcon(Modifier.size(31.dp)); Spacer(Modifier.width(8.dp)); Column { Text("Снежинки", color = p.muted, fontSize = 10.sp); Text(count.toString(), color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
     }
 }
@@ -283,7 +298,7 @@ private fun FallingSnowIcon(modifier: Modifier = Modifier) {
 @Composable
 private fun LeadersCard(modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(modifier.height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(69.dp).clip(RoundedCornerShape(13.dp)).background(p.leadersButton).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Outlined.EmojiEvents, null, tint = p.accent2, modifier = Modifier.size(26.dp)); Spacer(Modifier.width(8.dp)); Text("Лидеры", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(17.dp))
     }
 }
@@ -291,16 +306,32 @@ private fun LeadersCard(modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun AppearanceScreen(
     paletteName: String, overrides: Map<String, Color>, glowStrength: Float,
+    glowSize: Float, themeOpacity: Float, activeIntensity: Float,
     onPreset: (String) -> Unit, onApply: (String, Color) -> Unit, onGlobal: (Color) -> Unit,
-    onGlow: (Float) -> Unit, onReset: () -> Unit
+    onGlow: (Float) -> Unit, onGlowSize: (Float) -> Unit, onOpacity: (Float) -> Unit,
+    onActive: (Float) -> Unit, onReset: () -> Unit
 ) {
     val p = LocalPalette.current
     var innerTab by remember { mutableIntStateOf(0) }
-    var editMode by remember { mutableIntStateOf(0) }
+    var editMode by remember { mutableIntStateOf(1) }
     var selectedKey by remember { mutableStateOf("Фон приложения") }
-    var hex by remember { mutableStateOf("#258BFF") }
-    val keys = listOf("Фон приложения", "Панели", "Карточки", "Кнопка «Запустить»", "Кнопка «Добавить скрипт»", "Кнопка «Статистика»", "Основной текст", "Дополнительный текст", "Иконки", "Снежинки", "Границы", "Активные элементы", "Свечение")
+    var hex by remember { mutableStateOf(p.accent.toHex()) }
+    var hue by remember { mutableFloatStateOf(281f) }
+    var saturation by remember { mutableFloatStateOf(.63f) }
+    var brightness by remember { mutableFloatStateOf(.84f) }
+    val keys = listOf("Фон приложения", "Панели", "Карточки", "Кнопка «Запустить»", "Кнопка «Добавить скрипт»", "Кнопка «Статистика»", "Основной текст", "Дополнительный текст", "Иконки", "Снежинки", "Границы", "Активные элементы", "Свечение", "Кнопка «Снежинки»", "Кнопка «Лидеры»", "Кнопки хотбара", "Иконки хотбара")
+    val swatches = listOf(Color(0xFFAA4FD5), Color(0xFF258BFF), Color(0xFFE53950), Color(0xFF20A765), Color(0xFFE0B52B), Color(0xFFFF861F), Color(0xFFE65A9C), Color(0xFF29B9E8), Color(0xFF8855E8), Color(0xFFFFFFFF), Color(0xFF777777), Color(0xFF151515), Color(0xFF8B5A2B), Color(0xFF00C2A8), Color(0xFFFFD1E8), Color(0xFF7C91FF))
     val preview = hex.toColorOrNull()
+    fun updateHex(value: String) {
+        hex = value
+        value.toColorOrNull()?.let { color ->
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+            hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
+        }
+    }
+    fun syncHexFromHsv() { hex = Color.hsv(hue, saturation, brightness).toHex() }
+    fun currentElementColor(key: String): Color = overrides[key] ?: colorForKey(key, p)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
         item { Text("Визуал", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).padding(4.dp)) {
@@ -310,49 +341,150 @@ private fun AppearanceScreen(
         } }
         if (innerTab == 1) {
             item { Text("Готовые цветовые темы", color = p.accent2, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-            items(Presets.size) { idx -> val preset = Presets[idx]; val selected = paletteName == preset.name && overrides.isEmpty()
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(if (selected) p.active.copy(alpha = .12f) else p.panel).border(if (selected) 1.5.dp else 1.dp, if (selected) p.active else p.border, RoundedCornerShape(15.dp)).clickable { onPreset(preset.name) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(54.dp).height(43.dp).clip(RoundedCornerShape(9.dp)).background(preset.bg).border(1.dp, preset.border, RoundedCornerShape(9.dp)).padding(5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { listOf(preset.accent, preset.accent2, preset.panel).forEach { Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)).background(it)) } }
-                        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(3.dp)).background(preset.panel2))
+            items(Presets.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { preset ->
+                        val selected = paletteName == preset.name && overrides.isEmpty()
+                        PalettePresetCard(preset, selected, Modifier.weight(1f)) { onPreset(preset.name) }
                     }
-                    Spacer(Modifier.width(12.dp)); Text(preset.name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp); Spacer(Modifier.weight(1f))
-                    if (selected) Icon(Icons.Outlined.CheckCircle, null, tint = p.accent2) else Text("Выбрать", color = p.muted, fontSize = 11.sp)
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         } else {
             item { Text("HEX-редактор", color = p.accent2, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
-            item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(p.panel).padding(4.dp)) {
-                listOf("Поэлементно", "Глобально").forEachIndexed { i, label -> Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (editMode == i) p.active.copy(alpha = .2f) else Color.Transparent).clickable { editMode = i }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) { Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
+            item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).padding(4.dp)) {
+                listOf("Поэлементно", "Глобально").forEachIndexed { i, label -> Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (editMode == i) p.active.copy(alpha = .2f) else Color.Transparent).clickable { editMode = i; hex = if (i == 0) currentElementColor(selectedKey).toHex() else p.accent.toHex() }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) { Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) } }
             } }
-            item { Text(if (editMode == 0) "Выбери элемент для изменения" else "Один цвет для всех элементов", color = p.muted, fontSize = 12.sp) }
-            if (editMode == 0) items(keys.size) { i -> val key = keys[i]; val selected = selectedKey == key
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(if (selected) p.active.copy(alpha = .12f) else p.panel).border(1.dp, if (selected) p.active else p.border, RoundedCornerShape(11.dp)).clickable { selectedKey = key; hex = (overrides[key] ?: when (key) { "Фон приложения" -> p.bg; "Панели" -> p.panel; "Карточки" -> p.panel2; "Основной текст" -> p.text; "Дополнительный текст" -> p.muted; "Границы" -> p.border; "Иконки" -> p.icon; "Снежинки" -> p.snowflake; "Свечение" -> p.glow; "Кнопка «Запустить»" -> p.runButton; "Кнопка «Добавить скрипт»" -> p.addButton; "Кнопка «Статистика»" -> p.statsButton; else -> p.accent }).toHex() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(key, color = p.text, fontSize = 12.sp, modifier = Modifier.weight(1f)); Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(overrides[key] ?: when (key) { "Фон приложения" -> p.bg; "Панели" -> p.panel; "Карточки" -> p.panel2; "Основной текст" -> p.text; "Дополнительный текст" -> p.muted; "Границы" -> p.border; "Иконки" -> p.icon; "Снежинки" -> p.snowflake; "Свечение" -> p.glow; else -> p.accent }).border(1.dp, p.border, RoundedCornerShape(7.dp)))
-                    if (selected) Icon(Icons.Outlined.Check, null, tint = p.accent2, modifier = Modifier.padding(start = 7.dp).size(17.dp))
+            if (editMode == 0) {
+                item { Text("Выбери элемент", color = p.muted, fontSize = 12.sp) }
+                items(keys) { key -> val selected = selectedKey == key
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) p.active.copy(alpha = .12f) else p.panel).border(1.dp, if (selected) p.active else p.border, RoundedCornerShape(12.dp)).clickable { selectedKey = key; updateHex(currentElementColor(key).toHex()) }.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(key, color = p.text, fontSize = 12.sp, modifier = Modifier.weight(1f)); Box(Modifier.size(27.dp).clip(RoundedCornerShape(8.dp)).background(currentElementColor(key)).border(1.dp, p.border, RoundedCornerShape(8.dp)))
+                        if (selected) Icon(Icons.Outlined.Check, null, tint = p.accent2, modifier = Modifier.padding(start = 8.dp).size(17.dp))
+                    }
                 }
             }
-            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(15.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (editMode == 0) "Цвет: $selectedKey" else "Глобальный цвет", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(43.dp).clip(RoundedCornerShape(10.dp)).background(preview ?: p.accent).border(1.dp, p.border, RoundedCornerShape(10.dp)))
-                    BasicTextField(value = hex, onValueChange = { hex = it.uppercase().filter { c -> c == '#' || c in '0'..'9' || c in 'A'..'F' }.take(7) }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = p.text, fontSize = 15.sp), modifier = Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(p.bg).padding(12.dp), decorationBox = { inner -> if (hex.isEmpty()) Text("#RRGGBB", color = p.muted); inner() })
+            if (editMode == 1) {
+                item { GlobalThemePreview(p, preview ?: p.accent) }
+            }
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Text(if (editMode == 0) "Настройка цвета · $selectedKey" else "Глобальная настройка · предпросмотр", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Box(Modifier.size(76.dp).clip(RoundedCornerShape(15.dp)).background(preview ?: p.panel2).border(1.dp, p.border, RoundedCornerShape(15.dp)))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        BasicTextField(value = hex, onValueChange = { updateHex(it.uppercase().filter { c -> c == '#' || c in '0'..'9' || c in 'A'..'F' }.take(7)) }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).padding(14.dp), decorationBox = { inner -> if (hex.isEmpty()) Text("#RRGGBB", color = p.muted); inner() })
+                        Text(if (preview != null) "Предпросмотр цвета" else "Введите HEX: #RRGGBB", color = if (preview != null) p.accent2 else Color(0xFFFF7777), fontSize = 11.sp)
+                    }
                 }
-                Text(if (preview != null) "Корректный HEX · предпросмотр" else "Нужен формат #RRGGBB", color = if (preview != null) p.accent2 else Color(0xFFFF7777), fontSize = 11.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (preview != null) p.active else p.muted).clickable(enabled = preview != null) { if (preview != null) { if (editMode == 0) onApply(selectedKey, preview) else onGlobal(preview) } }.padding(12.dp), contentAlignment = Alignment.Center) { Text("Применить", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(p.panel2).border(1.dp, p.border, RoundedCornerShape(10.dp)).clickable { hex = "#258BFF" }.padding(12.dp), contentAlignment = Alignment.Center) { Text("Очистить ввод", color = p.text, fontSize = 12.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(p.panel2).clickable { val c = Color(android.graphics.Color.rgb(kotlin.random.Random.nextInt(256), kotlin.random.Random.nextInt(256), kotlin.random.Random.nextInt(256))); hex = c.toHex() }.padding(13.dp), contentAlignment = Alignment.Center) { Text("🎲 Случайный", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(p.panel2).clickable { updateHex(p.accent.toHex()) }.padding(13.dp), contentAlignment = Alignment.Center) { Text("↶ По умолчанию", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                 }
+                Text("Палитра", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    swatches.chunked(8).forEach { line -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) { line.forEach { swatch ->
+                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(9.dp)).background(swatch).border(if (hex.equals(swatch.toHex(), true)) 3.dp else 1.dp, if (hex.equals(swatch.toHex(), true)) p.text else p.border, RoundedCornerShape(9.dp)).clickable { updateHex(swatch.toHex()) })
+                    } } }
+                }
+                Text("Оттенок · ${hue.toInt()}°", color = p.text, fontSize = 12.sp)
+                Slider(value = hue, onValueChange = { hue = it; syncHexFromHsv() }, valueRange = 0f..360f, steps = 0)
+                Text("Насыщенность · ${(saturation * 100).toInt()}%", color = p.text, fontSize = 12.sp)
+                Slider(value = saturation, onValueChange = { saturation = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
+                Text("Яркость · ${(brightness * 100).toInt()}%", color = p.text, fontSize = 12.sp)
+                Slider(value = brightness, onValueChange = { brightness = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (preview != null) p.active else p.muted).clickable(enabled = preview != null) { preview?.let { if (editMode == 0) onApply(selectedKey, it) else onGlobal(it) } }.padding(15.dp), contentAlignment = Alignment.Center) { Text(if (editMode == 0) "Применить к элементу" else "Применить ко всему приложению", color = Color.White, fontWeight = FontWeight.Bold) }
             } }
-            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(p.panel).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Интенсивность свечения", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Slider(value = glowStrength, onValueChange = onGlow, valueRange = 0f..0.6f)
-                Text("${(glowStrength * 100).toInt()}%", color = p.muted, fontSize = 11.sp)
+            item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("Тонкая настройка эффектов", color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                EffectSlider("Интенсивность свечения", glowStrength, "Насколько ярко светятся активные элементы", onGlow)
+                EffectSlider("Размер свечения", glowSize, "Ширина и мягкость визуального акцента", onGlowSize)
+                EffectSlider("Прозрачность темы", themeOpacity, "Прозрачность панелей и карточек", onOpacity)
+                EffectSlider("Яркость активных элементов", activeIntensity, "Насыщенность выбранных кнопок и вкладок", onActive)
             } }
-            item { Text("Предпросмотр применяется только после нажатия «Применить». Настройки сохраняются после перезапуска.", color = p.muted, fontSize = 11.sp) }
+            item { Text("Цвет можно сначала посмотреть в предпросмотре, а затем применить. Все выбранные настройки сохраняются после перезапуска приложения.", color = p.muted, fontSize = 11.sp) }
         }
-        item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.RestartAlt, null, tint = p.accent2); Spacer(Modifier.width(10.dp)); Text("Сбросить все цвета", color = p.text, fontWeight = FontWeight.SemiBold) } }
+        item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.RestartAlt, null, tint = p.accent2); Spacer(Modifier.width(10.dp)); Text("Сбросить все цвета и эффекты", color = p.text, fontWeight = FontWeight.SemiBold) } }
     }
+}
+
+@Composable
+private fun PalettePresetCard(preset: Palette, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(modifier.clip(RoundedCornerShape(15.dp))
+        .background(if (selected) p.active.copy(alpha = .13f) else p.panel)
+        .border(if (selected) 1.5.dp else 1.dp, if (selected) p.active else p.border, RoundedCornerShape(15.dp))
+        .clickable(onClick = onClick).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(62.dp).clip(RoundedCornerShape(10.dp)).background(preset.bg).border(1.dp, preset.border, RoundedCornerShape(10.dp)).padding(7.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(preset.accent, preset.accent2, preset.panel, preset.text).forEach { color ->
+                        Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color))
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp)).background(preset.panel2).border(1.dp, preset.border, RoundedCornerShape(4.dp)))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(preset.name, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+            if (selected) Icon(Icons.Outlined.CheckCircle, null, tint = p.accent2, modifier = Modifier.size(17.dp))
+            else Text("Выбрать", color = p.muted, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun GlobalThemePreview(p: Palette, chosen: Color) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(p.panel)
+        .border(1.dp, p.border, RoundedCornerShape(17.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Предпросмотр приложения", color = p.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Как будет выглядеть глобальная тема", color = p.muted, fontSize = 10.sp)
+            }
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(chosen.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Palette, null, tint = chosen, modifier = Modifier.size(19.dp))
+            }
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).border(1.dp, chosen.copy(alpha = .45f), RoundedCornerShape(12.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("ETERNITY 0.03", color = chosen, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Outlined.AcUnit, null, tint = chosen, modifier = Modifier.size(18.dp))
+            }
+            listOf("Запустить", "Добавить скрипт", "Статистика").forEachIndexed { index, label ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.panel2).border(1.dp, chosen.copy(alpha = .30f), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (index == 0) chosen else p.accent2))
+                    Spacer(Modifier.width(8.dp)); Text(label, color = p.text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(15.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.panel).padding(7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf(Icons.Outlined.HelpOutline, Icons.Outlined.Settings, Icons.Outlined.Home, Icons.Outlined.Palette, Icons.Outlined.PersonOutline).forEach { icon -> Icon(icon, null, tint = chosen, modifier = Modifier.size(16.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectSlider(title: String, value: Float, description: String, onChange: (Float) -> Unit) {
+    val p = LocalPalette.current
+    var sliderValue by remember(value) { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("${(sliderValue * 100).toInt()}%", color = p.accent2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = sliderValue, onValueChange = { sliderValue = it }, onValueChangeFinished = { onChange(sliderValue) }, valueRange = 0f..1f, steps = 0)
+        Text(description, color = p.muted, fontSize = 10.sp)
+    }
+}
+
+private fun colorForKey(key: String, p: Palette): Color = when (key) {
+    "Фон приложения" -> p.bg; "Панели" -> p.panel; "Карточки" -> p.panel2
+    "Кнопка «Запустить»" -> p.runButton; "Кнопка «Добавить скрипт»" -> p.addButton; "Кнопка «Статистика»" -> p.statsButton
+    "Основной текст" -> p.text; "Дополнительный текст" -> p.muted; "Иконки" -> p.icon; "Снежинки" -> p.snowflake
+    "Границы" -> p.border; "Активные элементы" -> p.active; "Свечение" -> p.glow
+    "Кнопка «Снежинки»" -> p.snowflakesButton; "Кнопка «Лидеры»" -> p.leadersButton
+    "Кнопки хотбара" -> p.navButton; "Иконки хотбара" -> p.navIcon; else -> p.accent
 }
 
 @Composable
