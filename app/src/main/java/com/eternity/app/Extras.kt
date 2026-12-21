@@ -74,7 +74,7 @@ fun deviceRows(): List<Pair<String, String>> {
             val info = ActivityManager.MemoryInfo()
             manager.getMemoryInfo(info)
             fun gb(bytes: Long) = String.format(Locale.getDefault(), "%.1f ГБ", bytes / 1_073_741_824.0)
-            "${gb(info.totalMem)} / ${gb(info.availMem)} свободно"
+            "${gb(info.availMem)} / ${gb(info.totalMem)}"
         }
         val freeStorage = safe {
             val stat = StatFs(Environment.getDataDirectory().path)
@@ -98,7 +98,7 @@ fun deviceRows(): List<Pair<String, String>> {
             "Android" to "${Build.VERSION.RELEASE ?: unavailable()} (API ${Build.VERSION.SDK_INT})",
             "Разрешение экрана" to displayInfo,
             "Частота экрана" to refreshRate,
-            "ОЗУ (всего / свободно)" to memory,
+            "ОЗУ (свободно / всего)" to memory,
             "Свободное хранилище" to freeStorage
         )
     }

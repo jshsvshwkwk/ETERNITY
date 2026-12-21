@@ -1,205 +1,424 @@
 package com.eternity.app
 
 import android.content.SharedPreferences
-import androidx.compose.foundation.*
+import android.graphics.Canvas as NativeCanvas
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.*
 import kotlin.random.Random
 
-data class SnowSettings(val on: Boolean = false, val blizzard: Boolean = false, val piles: Boolean = false,
-    val color: Int = -1, val size: Float = 3f, val count: Float = 70f, val speed: Float = 1f) {
-    fun save(p: SharedPreferences) = p.edit().putBoolean("snow_on", on).putBoolean("snow_wind", blizzard)
-        .putBoolean("snow_piles", piles).putInt("snow_color", color).putFloat("snow_size", size)
-        .putFloat("snow_count", count).putFloat("snow_speed", speed).apply()
+private const val MAX_FLAKES = 160
+private const val FRAME_NS = 16_666_667L
+
+internal data class SnowOptions(
+    val enabled: Boolean = false,
+    val storm: Boolean = false,
+    val piles: Boolean = false,
+    val color: Int = -1,
+    val radius: Float = 3f,
+    val count: Int = 70,
+    val speed: Float = 1f
+)
+
+internal class SnowController(private val prefs: SharedPreferences) {
+    var options by mutableStateOf(SnowOptions(
+        prefs.getBoolean("snow_on", false), prefs.getBoolean("snow_wind", false),
+        prefs.getBoolean("snow_piles", false), prefs.getInt("snow_color", -1),
+        prefs.getFloat("snow_size", 3f).coerceIn(1.5f, 6f),
+        prefs.getFloat("snow_count", 70f).roundToInt().coerceIn(20, MAX_FLAKES),
+        prefs.getFloat("snow_speed", 1f).coerceIn(.4f, 2.5f)
+    ))
+        private set
+    var previewVisible by mutableStateOf(false)
+    internal val registry = LandingRegistry()
+    fun change(value: SnowOptions, save: Boolean = true) {
+        options = value
+        if (save) persist()
+    }
+    fun persist() {
+        val o = options
+        prefs.edit().putBoolean("snow_on", o.enabled).putBoolean("snow_wind", o.storm)
+            .putBoolean("snow_piles", o.piles).putInt("snow_color", o.color)
+            .putFloat("snow_size", o.radius).putFloat("snow_count", o.count.toFloat()).putFloat("snow_speed", o.speed).apply()
+    }
 }
 
-fun loadSnow(p: SharedPreferences) = SnowSettings(p.getBoolean("snow_on", false), p.getBoolean("snow_wind", false),
-    p.getBoolean("snow_piles", false), p.getInt("snow_color", -1), p.getFloat("snow_size", 3f),
-    p.getFloat("snow_count", 70f), p.getFloat("snow_speed", 1f))
+internal val LocalSnowController = staticCompositionLocalOf<SnowController?> { null }
 
-val LocalSnow = compositionLocalOf<MutableState<SnowSettings>> { error("no snow") }
-private val ledges = HashMap<Any, Rect>()
-
-/** About two of three marked buttons collect snow. */
-fun Modifier.snowLedge(): Modifier = composed {
-    val key = remember { Any() }
-    val chosen = remember { Random.nextInt(3) != 0 }
-    DisposableEffect(key) { onDispose { ledges.remove(key) } }
-    if (chosen) onGloballyPositioned { ledges[key] = it.boundsInRoot() } else this
+internal class LandingRegistry {
+    internal data class Landing(val token: Any, val rect: Rect)
+    private val entries = LinkedHashMap<Any, Rect>()
+    
+    var revision = 0L
+        private set
+    var snapshot: Array<Landing> = emptyArray()
+        private set
+    fun update(token: Any, key: String, rect: Rect) {
+        if ((key.hashCode() and Int.MAX_VALUE) % 100 >= 72) return
+        if (rect.width < 12f || rect.height < 12f) { remove(token); return }
+        if (entries[token] == rect) return
+        entries[token] = rect
+        refresh()
+    }
+    fun remove(token: Any) { if (entries.remove(token) != null) refresh() }
+    private fun refresh() {
+        snapshot = entries.map { Landing(it.key, it.value) }.toTypedArray()
+        revision++
+    }
 }
 
 @Composable
-fun SnowLayer(s: SnowSettings, modifier: Modifier, useLedges: Boolean = true) {
-    val n = 160
-    val x = remember { FloatArray(n) { Random.nextFloat() } }
-    val y = remember { FloatArray(n) { Random.nextFloat() } }
-    val v = remember { FloatArray(n) { .5f + Random.nextFloat() * .7f } }
-    val piles = remember { HashMap<Long, Float>(64) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var time by remember { mutableFloatStateOf(0f) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val clock = remember { floatArrayOf(0f, 0f) }
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var last = 0L
-            while (true) withFrameNanos { now ->
-                if (last != 0L) time += ((now - last) / 1e9f).coerceIn(0f, .05f)
-                last = now
+internal fun Modifier.snowLanding(key: String): Modifier {
+    val controller = LocalSnowController.current ?: return this
+    // No geometry callbacks at all when accumulation is disabled.
+    val enabled by remember(controller) { derivedStateOf { controller.options.let { it.enabled && it.piles } } }
+    if (!enabled) return this
+    val token = remember(key) { Any() }
+    DisposableEffect(controller, token) {
+        onDispose { controller.registry.remove(token) }
+    }
+    return this.onGloballyPositioned { controller.registry.update(token, key, it.boundsInRoot()) }
+}
+
+@Composable
+internal fun GlobalSnowOverlay(controller: SnowController, modifier: Modifier = Modifier) {
+    val options = controller.options
+    if (options.enabled && !controller.previewVisible) {
+        SnowCanvas(options, controller.registry, false, modifier)
+    }
+}
+
+@Composable
+private fun SnowCanvas(options: SnowOptions, registry: LandingRegistry?, preview: Boolean,
+                       modifier: Modifier = Modifier) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val engine = remember(preview) { SnowEngine(preview) }
+    val origin = remember { mutableStateOf(Offset.Zero) }
+    val frame = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(lifecycle, engine) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var next = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (next == 0L || now + 500_000L >= next) {
+                        frame.longValue = now
+                        next = if (next == 0L || now - next > FRAME_NS * 2) now + FRAME_NS else next + FRAME_NS
+                    }
+                }
             }
         }
     }
-    Canvas(modifier.clipToBounds().onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
-        val dt = (time - clock[0]).coerceIn(0f, .05f)
-        clock[0] = time
-        val w = size.width
-        val h = size.height
-        val color = Color(s.color)
-        val r = s.size.dp.toPx()
-        val wind = if (s.blizzard) .28f + .1f * sin(time) else 0f
-        val pileW = 46.dp.toPx()
-        val maxH = 11.dp.toPx()
-        for (i in 0 until s.count.toInt().coerceIn(0, n)) {
-            val oldY = y[i] * h
-            y[i] += dt * s.speed * v[i] * if (s.blizzard) .22f else .1f
-            x[i] += dt * (wind * v[i] * s.speed + sin(time + i) * .012f)
-            val px = x[i] * w
-            val py = y[i] * h
-            var landed = py > h
-            if (s.piles) {
-                var floor = h
-                var slot = (px / pileW).toInt().toLong()
-                if (useLedges) for (b in ledges.values) {
-                    val top = b.top - origin.y
-                    val left = b.left - origin.x
-                    if (px > left && px < left + b.width && oldY <= top && py >= top) {
-                        floor = top
-                        slot += (top.toLong() + 1) * 1000
-                        landed = true
-                        break
-                    }
-                }
-                if (landed && (floor < h || (slot % 3) != 1L)) {
-                    if (piles.size < 128 || piles.containsKey(slot)) {
-                        piles[slot] = ((piles[slot] ?: 0f) + r * .5f).coerceAtMost(maxH)
-                    }
-                }
-            }
-            if (landed) { y[i] = -.03f; x[i] = Random.nextFloat() }
-            if (x[i] > 1f) x[i] -= 1f
-            if (x[i] < 0f) x[i] += 1f
-            drawCircle(color, r * (v[i] * .7f), Offset(x[i] * w, y[i] * h), alpha = .35f + v[i] * .45f)
-        }
-        if (!s.piles) piles.clear()
-        // a full pile is swept away by the wind
-        var sweeping = clock[1] > 0f && time - clock[1] < 1.2f
-        if (!sweeping) {
-            val pileIterator = piles.values.iterator()
-            while (pileIterator.hasNext()) {
-                if (pileIterator.next() >= maxH) {
-                    clock[1] = time
-                    sweeping = true
-                    break
-                }
-            }
-        }
-        val it = piles.entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            val top = e.key / 1000
-            val base = if (top == 0L) h else (top - 1).toFloat()
-            val cx = (e.key % 1000 + .5f) * pileW
-            var height = e.value.coerceAtMost(maxH)
-            if (sweeping && height > maxH * .6f) e.setValue(maxH)
-            if (e.value >= maxH * .99f || (sweeping && height > maxH * .6f)) {
-                val t = ((time - clock[1]) / 1.2f).coerceIn(0f, 1f)
-                for (k in 0..9) drawCircle(color, r * .7f, Offset(cx + t * w * .35f * (1 + k * .08f) + k * 4f, base - k % 4 * r * 2 - t * 40f), alpha = 1f - t)
-                height *= 1f - t
-                if (t > .95f) { it.remove(); continue }
-            }
-            val onLedge = top == 0L || !useLedges || ledges.values.any { b -> abs(b.top - origin.y - base) < 2f }
-            if (!onLedge) { it.remove(); continue }
-            drawArc(color, 180f, 180f, true, Offset(cx - pileW / 2, base - height), Size(pileW, height * 2), alpha = .85f)
-        }
-        // blizzard: a big flake flies past from time to time
-        val cycle = time % 7f
-        if (s.blizzard && cycle < 1.8f) {
-            val t = cycle / 1.8f
-            val c = Offset(-60f + t * (w + 120f), h * (.2f + (time / 7f).toInt() % 4 * .15f) + sin(t * 6f) * 50f + t * 120f)
-            val len = 22.dp.toPx()
-            for (k in 0..5) {
-                val a = k * PI.toFloat() / 3 + t * 5f
-                drawLine(color, c, c + Offset(cos(a) * len, sin(a) * len), 3.dp.toPx(), alpha = .65f)
-            }
+    Canvas(modifier.graphicsLayer().onGloballyPositioned { origin.value = it.positionInRoot() }) {
+        // Only this draw node is invalidated on a frame; no UI recomposition or layout.
+        val now = frame.longValue
+        val offset = origin.value
+        drawIntoCanvas { canvas ->
+            engine.draw(canvas.nativeCanvas, size.width, size.height, density, now, options, registry, offset)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SnowControls(text: Color, panel: Color, accent: Color) {
-    var s by LocalSnow.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        @Composable fun toggle(label: String, value: Boolean, change: (Boolean) -> Unit) =
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = text, modifier = Modifier.weight(1f))
-                Switch(value, change)
-            }
-        @Composable fun slider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
-            Text(label, color = text)
-            Slider(value, change, valueRange = range)
+internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2: Color,
+                               text: Color, muted: Color, accent: Color, border: Color) {
+    val o = controller.options
+    DisposableEffect(controller) { onDispose { controller.persist() } }
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(panel).border(1.dp, border, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Частицы снега", color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Switch(checked = o.enabled, onCheckedChange = { controller.change(controller.options.copy(enabled = it)) })
         }
-        toggle("Частицы снега", s.on) { s = s.copy(on = it) }
-        Box(Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF070D1B))) {
-            SnowLayer(s, Modifier.fillMaxSize(), useLedges = false)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!s.blizzard, { s = s.copy(blizzard = false) }, { Text("Снежок", color = text) })
-            FilterChip(s.blizzard, { s = s.copy(blizzard = true) }, { Text("Метель", color = text) })
-        }
-        toggle("Кучки", s.piles) { s = s.copy(piles = it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(-1, 0xFF91CFFF.toInt(), 0xFF58B5FF.toInt(), 0xFFC9A7FF.toInt(), 0xFFFFB7D5.toInt(), 0xFFFFD76A.toInt()).forEach { c ->
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(c))
-                    .border(if (s.color == c) 3.dp else 0.dp, accent, RoundedCornerShape(15.dp)).clickable { s = s.copy(color = c) })
+        var previewOpen by remember { mutableStateOf(o.enabled) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Предпросмотр", color = muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { previewOpen = !previewOpen }) {
+                Text(if (previewOpen) "Скрыть" else "Показать", color = accent)
             }
         }
-        var hex by remember(s.color) {
-            mutableStateOf(if (s.color == -1) "" else "#%06X".format(0xFFFFFF and s.color))
-        }
-        OutlinedTextField(
-            value = hex,
-            onValueChange = { value ->
-                hex = value.take(9)
-                val normalized = hex.trim().removePrefix("#")
-                if (normalized.matches(Regex("(?i)[0-9a-f]{6}"))) {
-                    s = s.copy(color = (0xFF000000L or normalized.toLong(16)).toInt())
+        if (previewOpen) SnowPreview(controller, panel2, text, border)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(panel2).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("Снежок", "Метель").forEachIndexed { index, name ->
+                val selected = o.storm == (index == 1)
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) accent.copy(alpha = .24f) else Color.Transparent)
+                    .clickable { controller.change(controller.options.copy(storm = index == 1)) }.padding(11.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(name, color = if (selected) text else muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Цвет HEX (например #91CFFF)") },
-            placeholder = { Text("По умолчанию") }
-        )
-        slider("Размер", s.size, 1.5f..6f) { s = s.copy(size = it) }
-        slider("Количество", s.count, 20f..160f) { s = s.copy(count = it) }
-        slider("Скорость", s.speed, .4f..2.5f) { s = s.copy(speed = it) }
+            }
+        }
+        Text("Цвет", color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val colors = remember { listOf(-1, 0xff9bdcff.toInt(), 0xffc7b1ff.toInt(),
+            0xffffb5d7.toInt(), 0xffa6f1d0.toInt(), 0xffffd990.toInt(), 0xfffbfbfb.toInt()) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            colors.forEach { color ->
+                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Color(color))
+                    .border(if (o.color == color) 3.dp else 1.dp, if (o.color == color) accent else border, RoundedCornerShape(8.dp))
+                    .clickable { controller.change(controller.options.copy(color = color)) })
+            }
+        }
+        var hex by remember { mutableStateOf(String.format(java.util.Locale.ROOT, "#%06X", o.color and 0xffffff)) }
+        LaunchedEffect(o.color) {
+            if (hex.removePrefix("#").toIntOrNull(16) != (o.color and 0xffffff))
+                hex = String.format(java.util.Locale.ROOT, "#%06X", o.color and 0xffffff)
+        }
+        OutlinedTextField(value = hex, onValueChange = { raw ->
+            hex = raw.uppercase().filter { it == '#' || it in '0'..'9' || it in 'A'..'F' }.take(7)
+            val value = hex.removePrefix("#")
+            if (value.length == 6) value.toIntOrNull(16)?.let {
+                controller.change(controller.options.copy(color = it or 0xff000000.toInt()))
+            }
+        }, label = { Text("HEX") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        SnowSlider("Размер", "${(o.radius * 10).roundToInt() / 10f} dp", o.radius, 1.5f..6f, text, accent,
+            { controller.change(controller.options.copy(radius = it), false) }, controller::persist)
+        SnowSlider("Количество", o.count.toString(), o.count.toFloat(), 20f..MAX_FLAKES.toFloat(), text, accent,
+            { controller.change(controller.options.copy(count = it.roundToInt()), false) }, controller::persist)
+        SnowSlider("Скорость", "${(o.speed * 100).roundToInt()}%", o.speed, .4f..2.5f, text, accent,
+            { controller.change(controller.options.copy(speed = it), false) }, controller::persist)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Кучки", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Switch(checked = o.piles, onCheckedChange = { controller.change(controller.options.copy(piles = it)) })
+        }
+    }
+}
+
+@Composable
+private fun SnowSlider(label: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>,
+                       text: Color, accent: Color, change: (Float) -> Unit, finish: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(valueLabel, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(value = value, onValueChange = change, valueRange = range, onValueChangeFinished = finish)
+    }
+}
+
+@Composable
+private fun SnowPreview(controller: SnowController, bg: Color, text: Color, border: Color) {
+    var visible by remember { mutableStateOf(false) }
+    DisposableEffect(controller, visible) {
+        if (visible) controller.previewVisible = true
+        onDispose { if (visible) controller.previewVisible = false }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(152.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+        .border(1.dp, border, RoundedCornerShape(12.dp)).onGloballyPositioned {
+            val rect = it.boundsInRoot()
+            visible = rect.height > 8f && rect.width > 8f
+        }) {
+        val buttonWidth = maxWidth * .42f
+        val buttonHeight = maxHeight * .20f
+        Box(Modifier.offset(x = maxWidth * .08f, y = maxHeight * .42f).size(buttonWidth, buttonHeight)
+            .clip(RoundedCornerShape(8.dp)).background(border.copy(alpha = .35f)))
+        Box(Modifier.offset(x = maxWidth * .52f, y = maxHeight * .65f).size(buttonWidth, buttonHeight)
+            .clip(RoundedCornerShape(8.dp)).background(border.copy(alpha = .35f)))
+        Text("ETERNITY", color = text.copy(alpha = .65f), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+        if (visible) SnowCanvas(controller.options, null, true, Modifier.matchParentSize())
+    }
+}
+
+/** Fixed-size particle pool; no allocations in the steady-state frame loop. */
+private class SnowEngine(private val preview: Boolean) {
+    private val random = Random(if (preview) 1471 else Random.nextInt())
+    private val x = FloatArray(MAX_FLAKES)
+    private val y = FloatArray(MAX_FLAKES)
+    private val depth = FloatArray(MAX_FLAKES)
+    private val drift = FloatArray(MAX_FLAKES)
+    private val phase = FloatArray(MAX_FLAKES)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pilePath = Path()
+    private val flakePath = Path().apply {
+        for (i in 0 until 6) {
+            val a = i * PI / 3.0
+            val dx = cos(a).toFloat(); val dy = sin(a).toFloat()
+            moveTo(0f, 0f); lineTo(dx, dy)
+            for (side in -1..1 step 2) {
+                val b = a + side * 2.35
+                moveTo(dx * .72f, dy * .72f)
+                lineTo(dx * .72f + cos(b).toFloat() * .34f, dy * .72f + sin(b).toFloat() * .34f)
+            }
+        }
+    }
+    private class Pile(val id: Any, var left: Float, var right: Float, var top: Float) {
+        var amount = 0f
+        var wind = 0f
+        var center = .5f
+    }
+    private val piles = ArrayList<Pile>(16)
+    private val floorIds = arrayOf(Any(), Any(), Any())
+    private val previewIds = arrayOf(Any(), Any())
+    private var width = 0f
+    private var height = 0f
+    private var density = 1f
+    private var lastFrame = 0L
+    private var revision = -1L
+    private var oldOrigin = Offset.Zero
+    private var hadPiles = false
+    private var time = 0f
+    private var nextFly = 3.5f
+    private var flyAge = -1f
+    private var flyY = .25f
+    private var flyAngle = 0f
+    private fun reset(i: Int, initial: Boolean = false) {
+        x[i] = random.nextFloat() * width
+        y[i] = if (initial) random.nextFloat() * height else -random.nextFloat() * 32f * density - 4f * density
+        depth[i] = .45f + random.nextFloat() * .95f
+        drift[i] = (random.nextFloat() - .5f) * 2f
+        phase[i] = random.nextFloat() * 6.28f
+    }
+    private fun syncPiles(registry: LandingRegistry?, origin: Offset) {
+        val old = piles.toList()
+        piles.clear()
+        fun add(id: Any, l: Float, r: Float, t: Float) {
+            val left = l.coerceIn(0f, width); val right = r.coerceIn(0f, width)
+            if (right - left < density * 15 || t < 0f || t > height) return
+            val p = old.firstOrNull { it.id === id } ?: Pile(id, left, right, t).also { it.center = .25f + random.nextFloat() * .5f }
+            p.left = left; p.right = right; p.top = t
+            piles.add(p)
+        }
+        for (i in 0..2) add(floorIds[i], width * i / 3f, width * (i + 1) / 3f, height - 1f)
+        if (preview) {
+            add(previewIds[0], width * .08f, width * .50f, height * .42f)
+            add(previewIds[1], width * .52f, width * .94f, height * .65f)
+        } else if (registry != null) {
+            for (a in registry.snapshot) {
+                if (piles.size >= 15) break
+                add(a.token, a.rect.left - origin.x, a.rect.right - origin.x, a.rect.top - origin.y)
+            }
+        }
+    }
+    fun draw(canvas: NativeCanvas, w: Float, h: Float, d: Float, now: Long, o: SnowOptions,
+             registry: LandingRegistry?, origin: Offset) {
+        if (w <= 0f || h <= 0f) return
+        val resized = w != width || h != height || d != density
+        if (resized) {
+            width = w; height = h; density = d
+            for (i in 0 until MAX_FLAKES) reset(i, true)
+            piles.clear()
+        }
+        if (o.piles && (resized || !hadPiles || revision != (registry?.revision ?: 0L) || oldOrigin != origin)) {
+            syncPiles(registry, origin)
+            revision = registry?.revision ?: 0L
+            oldOrigin = origin
+        } else if (!o.piles && hadPiles) piles.clear()
+        hadPiles = o.piles
+        val dt = if (lastFrame == 0L || now <= lastFrame || now - lastFrame > 250_000_000L) 0f else ((now - lastFrame) / 1e9f).coerceAtMost(.05f)
+        lastFrame = now
+        time += dt
+        val count = if (preview) (o.count * .52f).roundToInt().coerceIn(8, 70) else o.count.coerceIn(12, MAX_FLAKES)
+        val gust = if (o.storm) 1f + .27f * sin(time * 1.7f) else 0f
+        paint.color = o.color
+        paint.style = Paint.Style.FILL
+        for (i in 0 until count) {
+            val z = depth[i]
+            val r = o.radius * density * z
+            val oldY = y[i]
+            val vy = (if (o.storm) 76f else 36f) * z * o.speed * density
+            val vx = ((if (o.storm) 48f * gust else 0f) + drift[i] * 6f + sin(time * 1.1f + phase[i]) * 5f) * density * o.speed
+            x[i] += vx * dt; y[i] += vy * dt
+            if (x[i] > width + r) x[i] = -r
+            if (x[i] < -r) x[i] = width + r
+            var landed = false
+            if (o.piles && dt > 0f) {
+                for (j in piles.indices) {
+                    val p = piles[j]
+                    if (p.wind <= 0f && oldY < p.top && y[i] >= p.top && x[i] >= p.left && x[i] <= p.right) {
+                        // Some flakes settle; others continue past the button.
+                        if (j < 3 || (i + j) % 3 != 0) {
+                            p.amount += .45f * z * (o.radius / 2.2f).coerceIn(.5f, 2f)
+                            landed = true; break
+                        }
+                    }
+                }
+            }
+            if (landed || y[i] > height + r) reset(i)
+            paint.alpha = (85 + z * 112).toInt().coerceIn(0, 235)
+            canvas.drawCircle(x[i], y[i], r, paint)
+        }
+        if (o.piles) {
+            for (j in piles.indices) {
+                val p = piles[j]
+                val threshold = if (j < 3) 18f else 12f
+                if (p.wind <= 0f && p.amount >= threshold) p.wind = .001f
+                if (p.wind > 0f) {
+                    p.wind += dt * (if (o.storm) 1.05f else .65f)
+                    if (p.wind >= 1f) { p.wind = 0f; p.amount = 0f; p.center = .25f + random.nextFloat() * .5f }
+                }
+                if (p.amount <= .05f) continue
+                val progress = (p.amount / threshold).coerceIn(0f, 1f)
+                val span = (p.right - p.left)
+                val half = min(span * .36f, (8f + progress * 24f) * density)
+                val cx = (p.left + span * p.center).coerceIn(p.left + half, p.right - half)
+                val shift = p.wind * 23f * density
+                val mound = (1.5f + progress * (if (j < 3) 10f else 6f)) * density * (1f - p.wind)
+                paint.alpha = (215f * (1f - p.wind)).toInt().coerceIn(0, 255)
+                pilePath.rewind()
+                pilePath.moveTo(cx - half + shift, p.top)
+                pilePath.quadTo(cx - half * .55f + shift, p.top - mound * .7f, cx + shift, p.top - mound)
+                pilePath.quadTo(cx + half * .55f + shift, p.top - mound * .9f, cx + half + shift, p.top)
+                pilePath.close()
+                canvas.drawPath(pilePath, paint)
+                if (p.wind > 0f) {
+                    for (k in 0..5) {
+                        val travel = p.wind * (24f + k * 8f) * density
+                        val px = cx + travel + (k - 2) * 4f * density
+                        val py = p.top - (2f + k * .8f) * density - sin(p.wind * PI).toFloat() * (8f + k * 2f) * density
+                        canvas.drawCircle(px, py, (1.1f - k * .08f) * density, paint)
+                    }
+                }
+            }
+        }
+        if (o.storm) {
+            if (flyAge < 0f && time >= nextFly) {
+                flyAge = 0f; flyY = .13f + random.nextFloat() * .48f; flyAngle = random.nextFloat() * 360f
+            }
+            if (flyAge >= 0f) {
+                flyAge += dt * o.speed
+                val t = flyAge / 1.75f
+                if (t >= 1f) { flyAge = -1f; nextFly = time + 5f + random.nextFloat() * 7f }
+                else {
+                    val r = (if (preview) 13f else 28f) * density * (.8f + o.radius * .09f)
+                    val px = -r * 2 + (width + r * 4) * t
+                    val py = height * (flyY + t * .24f)
+                    val opacity = (sin(t * PI).toFloat() * 180).toInt().coerceIn(0, 180)
+                    canvas.save(); canvas.translate(px, py); canvas.rotate(flyAngle + t * 170f); canvas.scale(r, r)
+                    paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+                    paint.strokeWidth = .16f; paint.alpha = opacity / 4; canvas.drawPath(flakePath, paint)
+                    paint.strokeWidth = .065f; paint.alpha = opacity; canvas.drawPath(flakePath, paint)
+                    canvas.restore(); paint.style = Paint.Style.FILL
+                }
+            }
+        } else { flyAge = -1f; nextFly = time + 3.5f }
     }
 }
