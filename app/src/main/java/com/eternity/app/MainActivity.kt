@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -34,7 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -142,21 +146,29 @@ fun EternityApp(context: Context) {
         )
     }
     val nav = rememberNavController()
+    val snow = remember { mutableStateOf(loadSnow(prefs)) }
+    LaunchedEffect(snow.value) { snow.value.save(prefs) }
     val tabs = listOf(
         Tab("help", "Информация", Icons.Outlined.HelpOutline), Tab("settings", "Настройки", Icons.Outlined.Settings),
         Tab("home", "Главная", Icons.Outlined.Home), Tab("visual", "Визуал", Icons.Outlined.Palette), Tab("profile", "Профиль", Icons.Outlined.PersonOutline)
     )
     MaterialTheme(colorScheme = darkColorScheme(background = palette.bg, surface = palette.panel2, primary = palette.accent2, onBackground = palette.text, onSurface = palette.text)) {
-        CompositionLocalProvider(LocalPalette provides palette) {
+        CompositionLocalProvider(LocalPalette provides palette, LocalSnow provides snow) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.bg, palette.bg.copy(alpha = .96f), palette.bg)))) {
                 Scaffold(containerColor = Color.Transparent, bottomBar = { BottomBar(nav, tabs) }) { padding ->
-                    NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding),
-                        enterTransition = { androidx.compose.animation.fadeIn(tween(160)) },
-                        exitTransition = { androidx.compose.animation.fadeOut(tween(120)) },
-                        popEnterTransition = { androidx.compose.animation.fadeIn(tween(160)) },
-                        popExitTransition = { androidx.compose.animation.fadeOut(tween(120)) }) {
+                    Box { NavHost(navController = nav, startDestination = "home", modifier = Modifier.padding(padding),
+                        enterTransition = { androidx.compose.animation.EnterTransition.None },
+                        exitTransition = { androidx.compose.animation.ExitTransition.None },
+                        popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+                        popExitTransition = { androidx.compose.animation.ExitTransition.None }) {
                         composable("home") { HomeScreen(nav) }
-                        composable("help") { BasicScreen("Информация", Icons.Outlined.HelpOutline, nav) }
+                        composable("help") {
+                            val c = LocalPalette.current
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                                PageHeader("Информация", Icons.Outlined.HelpOutline) { nav.popBackStack() }
+                                InfoCard("Устройство", deviceRows(), c.text, c.muted, c.panel, c.border)
+                            }
+                        }
                         composable("settings") { SettingsScreen(nav) }
                         composable("visual") { AppearanceScreen(nav, paletteName, overrides, glowStrength, glowSize, themeOpacity, activeIntensity,
                             onPreset = { paletteName = it; overrides.clear(); glowStrength = .18f; glowSize = .45f; themeOpacity = 1f; activeIntensity = .75f; prefs.edit().putString("palette", it).putFloat("glow_strength", .18f).putFloat("glow_size", .45f).putFloat("theme_opacity", 1f).putFloat("active_intensity", .75f).apply(); keys.forEach { k -> prefs.edit().remove("color_$k").apply() } },
@@ -178,6 +190,8 @@ fun EternityApp(context: Context) {
                         composable("leaders") { BasicScreen("Лидеры", Icons.Outlined.EmojiEvents, nav) }
                         composable("about") { BasicScreen("ETERNITY 0.03", Icons.Outlined.AcUnit, nav) }
                     }
+                    if (snow.value.on) SnowLayer(snow.value, Modifier.matchParentSize().padding(padding))
+                    }
                 }
             }
         }
@@ -190,9 +204,13 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val selectedIndex = tabs.indexOfFirst { it.route == current }.let { if (it < 0) 2 else it }
-    var dragX by remember { mutableStateOf<Float?>(null) }
-    var dragIndex by remember { mutableIntStateOf(selectedIndex) }
-    val liveIndex = if (dragX != null) dragIndex else selectedIndex
+
+    // The continuous finger position is kept in Animatable and read by Canvas during draw,
+    // not in composition. Only the discrete tab index can trigger a small UI recomposition.
+    val indicator = remember { androidx.compose.animation.core.Animatable(selectedIndex.toFloat()) }
+    val trail = remember { androidx.compose.animation.core.Animatable(selectedIndex.toFloat()) }
+    val visualIndex = remember { mutableIntStateOf(selectedIndex) }
+
     fun open(index: Int) {
         val route = tabs[index.coerceIn(0, tabs.lastIndex)].route
         if (route != nav.currentDestination?.route) {
@@ -203,8 +221,28 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
             }
         }
     }
+
     val latestOpen by rememberUpdatedState(::open)
+    val latestSelected by rememberUpdatedState(selectedIndex)
+    val animationScope = rememberCoroutineScope()
     val touchSlop = LocalViewConfiguration.current.touchSlop
+
+    LaunchedEffect(selectedIndex) {
+        visualIndex.intValue = selectedIndex
+        launch {
+            indicator.animateTo(
+                selectedIndex.toFloat(),
+                androidx.compose.animation.core.spring(stiffness = 600f)
+            )
+        }
+        launch {
+            trail.animateTo(
+                selectedIndex.toFloat(),
+                androidx.compose.animation.core.spring(stiffness = 250f)
+            )
+        }
+    }
+
     BoxWithConstraints(
         Modifier.fillMaxWidth()
             .padding(start = 13.dp, end = 13.dp, top = 5.dp, bottom = 104.dp)
@@ -216,52 +254,118 @@ private fun BottomBar(nav: NavHostController, tabs: List<Tab>) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var dragging = false
-                    var last = -1
+                    var lastIndex = latestSelected
+                    var completed = false
                     try {
                         while (true) {
                             val change = awaitPointerEvent(PointerEventPass.Initial)
                                 .changes.firstOrNull { it.id == down.id } ?: break
-                            if (!dragging && kotlin.math.abs(change.position.x - down.position.x) > touchSlop) dragging = true
+
+                            if (!dragging &&
+                                kotlin.math.abs(change.position.x - down.position.x) > touchSlop
+                            ) {
+                                dragging = true
+                                lastIndex = visualIndex.intValue
+                            }
+
                             if (dragging) {
-                                val x = change.position.x.coerceIn(0f, size.width - 1f)
-                                val next = (x / size.width * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-                                dragX = x
-                                dragIndex = next
-                                if (next != last) { last = next; latestOpen(next) }
+                                val width = size.width.toFloat().coerceAtLeast(1f)
+                                val x = change.position.x.coerceIn(0f, width - 1f)
+                                val fraction = (x / width * tabs.size - .5f)
+                                    .coerceIn(0f, tabs.lastIndex.toFloat())
+                                val nextIndex = (x / width * tabs.size)
+                                    .toInt().coerceIn(0, tabs.lastIndex)
+
+                                // Snap the draw-only indicator directly; do not emit a state
+                                // update or launch a coroutine for every pointer movement.
+                                indicator.snapTo(fraction)
+                                if (nextIndex != lastIndex) {
+                                    lastIndex = nextIndex
+                                    visualIndex.intValue = nextIndex
+                                }
                                 change.consume()
                             }
-                            if (!change.pressed) break
+
+                            if (!change.pressed) {
+                                if (dragging) {
+                                    completed = true
+                                    latestOpen(lastIndex)
+                                    animationScope.launch {
+                                        trail.animateTo(
+                                            lastIndex.toFloat(),
+                                            androidx.compose.animation.core.spring(stiffness = 250f)
+                                        )
+                                    }
+                                }
+                                break
+                            }
                         }
                     } finally {
-                        dragX = null
+                        // A cancelled gesture must not leave the visual selection stuck.
+                        if (dragging && !completed) {
+                            visualIndex.intValue = latestSelected
+                            withContext(NonCancellable) { indicator.snapTo(latestSelected.toFloat()) }
+                        }
                     }
                 }
             }
     ) {
-        val cell = maxWidth / tabs.size
-        val finger = dragX?.let { with(LocalDensity.current) { it.toDp() } }
-        val indicatorX by androidx.compose.animation.core.animateDpAsState(
-            targetValue = (if (finger != null) (finger - cell / 2).coerceIn(0.dp, cell * (tabs.size - 1)) else cell * liveIndex) + 3.dp,
-            animationSpec = if (finger != null) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(stiffness = 500f),
-            label = "nav-indicator"
-        )
-        Box(
-            Modifier.offset(x = indicatorX).width(cell - 6.dp).height(54.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.verticalGradient(listOf(p.navButton.copy(alpha = p.glowStrength), p.active.copy(alpha = .13f))))
-                .border(1.dp, p.active.copy(alpha = .48f), RoundedCornerShape(14.dp))
-        )
+        val glow = p.active
+        val fill = p.navButton.copy(alpha = p.glowStrength)
+
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(54.dp)) {
+            val cellWidth = size.width / tabs.size
+            val inset = 3.dp.toPx()
+            val radius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+            val currentPosition = indicator.value
+            val trailPosition = trail.value
+            val from = minOf(currentPosition, trailPosition) * cellWidth
+            val smearWidth = kotlin.math.abs(currentPosition - trailPosition) * cellWidth + cellWidth
+
+            // Three cheap translucent shapes approximate motion blur without a blur layer.
+            for (i in 3 downTo 1) {
+                drawRoundRect(
+                    glow,
+                    androidx.compose.ui.geometry.Offset(from + inset - i * 3f, -i.toFloat()),
+                    androidx.compose.ui.geometry.Size(
+                        smearWidth - 2f * inset + i * 6f,
+                        size.height + 2f * i
+                    ),
+                    radius,
+                    alpha = .035f
+                )
+            }
+
+            val at = androidx.compose.ui.geometry.Offset(currentPosition * cellWidth + inset, 0f)
+            val box = androidx.compose.ui.geometry.Size(cellWidth - 2f * inset, size.height)
+            drawRoundRect(fill, at, box, radius)
+            drawRoundRect(glow, at, box, radius, alpha = .16f)
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { index, tab ->
-                val selected = liveIndex == index
+                val selected = visualIndex.intValue == index
                 Column(
                     Modifier.weight(1f).height(54.dp).clickable { open(index) }.padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(tab.icon, contentDescription = tab.label, tint = if (selected) p.navIcon else p.muted, modifier = Modifier.size(if (index == 2) 23.dp else 20.dp))
+                    Icon(
+                        tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) p.navIcon else p.muted,
+                        modifier = Modifier.size(if (index == 2) 23.dp else 20.dp)
+                    )
                     Spacer(Modifier.height(2.dp))
-                    Text(tab.label, color = if (selected) p.text else p.muted, fontSize = 9.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false, lineHeight = 12.sp)
+                    Text(
+                        tab.label,
+                        color = if (selected) p.text else p.muted,
+                        fontSize = 9.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                        lineHeight = 12.sp
+                    )
                 }
             }
         }
@@ -313,7 +417,7 @@ private fun SnowflakeMark(modifier: Modifier = Modifier) {
 private fun ActionCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     val actionColor = when (title) { "Запустить" -> p.runButton; "Добавить скрипт" -> p.addButton; else -> p.statsButton }
-    Row(Modifier.fillMaxWidth().height(69.dp).clip(RoundedCornerShape(13.dp)).background(Brush.horizontalGradient(listOf(p.panel, actionColor.copy(alpha = .10f)))).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.snowLedge().fillMaxWidth().height(69.dp).clip(RoundedCornerShape(13.dp)).background(Brush.horizontalGradient(listOf(p.panel, actionColor.copy(alpha = .10f)))).border(1.dp, p.border, RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(41.dp).clip(RoundedCornerShape(10.dp)).background(actionColor.copy(alpha = .20f)).border(1.dp, actionColor.copy(alpha = .45f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = actionColor, modifier = Modifier.size(23.dp)) }
         Spacer(Modifier.width(13.dp)); Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.weight(1f)); Icon(Icons.Outlined.ChevronRight, null, tint = p.muted, modifier = Modifier.size(21.dp))
     }
@@ -450,7 +554,7 @@ private fun AppearanceScreen(
                 EffectSlider("Прозрачность темы", themeOpacity, "Прозрачность панелей и карточек", onOpacity)
                 EffectSlider("Яркость активных элементов", activeIntensity, "Насыщенность выбранных кнопок и вкладок", onActive)
             } }
-            item { Text("Цвет можно сначала посмотреть в предпросмотре, а затем применить. Все выбранные настройки сохраняются после перезапуска приложения.", color = p.muted, fontSize = 11.sp) }
+            item { SnowControls(p.text, p.panel, p.accent2) }
         }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.RestartAlt, null, tint = p.accent2); Spacer(Modifier.width(10.dp)); Text("Сбросить все цвета и эффекты", color = p.text, fontWeight = FontWeight.SemiBold) } }
     }
@@ -495,7 +599,6 @@ private fun GlobalThemePreview(p: Palette, chosen: Color) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Предпросмотр приложения", color = p.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("Как будет выглядеть глобальная тема", color = p.muted, fontSize = 10.sp)
             }
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(chosen.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Palette, null, tint = mainAccent, modifier = Modifier.size(19.dp))
@@ -530,7 +633,6 @@ private fun EffectSlider(title: String, value: Float, description: String, onCha
             Text("${(sliderValue * 100).toInt()}%", color = p.accent2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Slider(value = sliderValue, onValueChange = { sliderValue = it }, onValueChangeFinished = { onChange(sliderValue) }, valueRange = 0f..1f, steps = 0)
-        Text(description, color = p.muted, fontSize = 10.sp)
     }
 }
 
@@ -693,6 +795,7 @@ private fun ProfileScreen(nav: NavHostController) {
                 }
             }
         }
+        // DemoProfileRepository currently supplies "X"; never present that placeholder as live statistics.
     }
 }
 

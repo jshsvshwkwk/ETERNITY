@@ -9,6 +9,7 @@ data class ProfileUiData(
     val leaderboardPosition: String = "XXX",
     val subscriptionStatus: String = "XXX",
     val subscriptionDaysLeft: String = "XXX",
+    val activeTraders: String = "X",
     val history: List<SubscriptionRecord> = List(2) { SubscriptionRecord() }
 )
 
