@@ -104,7 +104,7 @@ private fun ParticleSlider(label:String,valueLabel:String,value:Float,range:Clos
         Text(label,Modifier.weight(1f),color=p.text,fontSize=13.sp)
         Text(valueLabel,color=p.accent2,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
     }
-    Slider(value=value,onValueChange=change,valueRange=range,onValueChangeFinished=finish)
+    EternitySlider(value=value,onValueChange=change,valueRange=range,onValueChangeFinished=finish)
 }
 
 @Composable

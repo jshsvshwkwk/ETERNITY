@@ -108,7 +108,15 @@ internal fun overlayPalette(context: Context): Palette {
 internal val LocalPalette = staticCompositionLocalOf { DefaultPalette }
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { EternityApp(this) } }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Request the highest refresh rate without switching physical resolution.
+        val d=windowManager.defaultDisplay
+        val mode=d.mode
+        val best=d.supportedModes.filter{it.physicalWidth==mode.physicalWidth&&it.physicalHeight==mode.physicalHeight}.maxOfOrNull{it.refreshRate}
+        if(best!=null)window.attributes=window.attributes.apply{preferredRefreshRate=best}
+        setContent { EternityApp(this) }
+    }
 }
 private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
@@ -503,11 +511,11 @@ private fun AppearanceScreen(
                     } } }
                 }
                 Text("Оттенок · ${hue.toInt()}°", color = p.text, fontSize = 12.sp)
-                Slider(value = hue, onValueChange = { hue = it; syncHexFromHsv() }, valueRange = 0f..360f, steps = 0)
+                EternitySlider(value = hue, onValueChange = { hue = it; syncHexFromHsv() }, valueRange = 0f..360f, steps = 0)
                 Text("Насыщенность · ${(saturation * 100).toInt()}%", color = p.text, fontSize = 12.sp)
-                Slider(value = saturation, onValueChange = { saturation = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
+                EternitySlider(value = saturation, onValueChange = { saturation = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
                 Text("Яркость · ${(brightness * 100).toInt()}%", color = p.text, fontSize = 12.sp)
-                Slider(value = brightness, onValueChange = { brightness = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
+                EternitySlider(value = brightness, onValueChange = { brightness = it; syncHexFromHsv() }, valueRange = 0f..1f, steps = 0)
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (preview != null) p.active else p.muted).clickable(enabled = preview != null) { preview?.let { if (editMode == 0) onApply(selectedKey, it) else onGlobal(it) } }.padding(15.dp), contentAlignment = Alignment.Center) { Text(if (editMode == 0) "Применить к элементу" else "Применить ко всему приложению", color = Color.White, fontWeight = FontWeight.Bold) }
             } }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -602,7 +610,7 @@ private fun EffectSlider(title: String, value: Float, onChange: (Float) -> Unit)
             Text(title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text("${(sliderValue * 100).toInt()}%", color = p.accent2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
-        Slider(value = sliderValue, onValueChange = { sliderValue = it }, onValueChangeFinished = { onChange(sliderValue) }, valueRange = 0f..1f, steps = 0)
+        EternitySlider(value = sliderValue, onValueChange = { sliderValue = it }, onValueChangeFinished = { onChange(sliderValue) }, valueRange = 0f..1f, steps = 0)
     }
 }
 

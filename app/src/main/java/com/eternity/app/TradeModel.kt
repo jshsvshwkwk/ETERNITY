@@ -8,7 +8,7 @@ internal object TradeStore {
     fun decode(raw:String): TradeConfig {
         val j = JSONObject(raw)
         val fields = TradeField.entries.mapNotNull { f -> j.optJSONObject(f.name)?.let { f to TradeSelection(it.getInt("x"),it.getInt("y"),it.optInt("x2"),it.optInt("y2"),it.optInt("color")) } }.toMap()
-        return TradeConfig(j.optInt("w"),j.optInt("h"),fields,j.optLong("max").coerceIn(0,99_999_999_999L),j.optLong("hold",1000).coerceIn(100,10000),j.optDouble("opacity",.92).toFloat().takeIf{it.isFinite()}?.coerceIn(.35f,1f)?:.92f,j.optString("target"))
+        return TradeConfig(j.optInt("w"),j.optInt("h"),fields,j.optLong("max").coerceIn(0,99_999_999_999L),j.optLong("hold",1000).coerceIn(100,10000),VisualMotion.opacity(j.optDouble("opacity",.92).toFloat()),j.optString("target"))
     }
     @Synchronized fun read(c: Context): TradeConfig = try { decode(prefs(c).getString("config", "{}") ?: "{}") } catch (_: Exception) { TradeConfig() }
     fun encode(v:TradeConfig):String {

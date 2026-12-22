@@ -58,14 +58,14 @@ internal class TradeFrames(val width: Int, val height: Int, handler: Handler) : 
         Crop(Bitmap.createBitmap(cropPixels,0,w,w,h,Bitmap.Config.ARGB_8888),hash,sequence)
     }
     // Picker reads only a tiny patch of the latest compositor frame. No full-screen bitmap.
-    fun sample(x: Int, y: Int, side: Int, out: IntArray): Boolean = synchronized(lock) {
-        val image = latest ?: return@synchronized false
-        if (side <= 0 || side % 2 == 0 || out.size < side*side) return@synchronized false
+    fun sampleFrame(x: Int, y: Int, side: Int, out: IntArray): Long = synchronized(lock) {
+        val image = latest ?: return@synchronized -1L
+        if (side <= 0 || side % 2 == 0 || out.size < side*side) return@synchronized -1L
         val p = image.planes[0]; val b = p.buffer; val half = side/2
         for (j in 0 until side) for (i in 0 until side) {
             out[j*side+i] = pixel(b,p.rowStride,p.pixelStride,(x+i-half).coerceIn(0,width-1),(y+j-half).coerceIn(0,height-1))
         }
-        true
+        sequence
     }
     override fun close() { synchronized(lock) { if (!closed) { closed = true; reader.setOnImageAvailableListener(null,null); latest?.close(); latest = null; reader.close() } } }
 }

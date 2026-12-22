@@ -20,25 +20,30 @@ internal class TradePanelParticles(context: Context, private var options: SnowOp
         val now=System.nanoTime();val w=width.toFloat();val h=height.toFloat()
         if(options.enabled)engine.draw(canvas,w,h,unit,now,renderOptions,null,Offset.Zero)
         if(weather.any)weatherEngine.draw(canvas,w,h,unit,now,weather,registry,Offset.Zero)
-        if(isShown)postInvalidateDelayed(33)
+        if(isShown && windowVisibility==VISIBLE && isAttachedToWindow)postInvalidateOnAnimation()
     }
     override fun onWindowVisibilityChanged(visibility:Int){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate()}
 }
 
 /** Magnifies the current compositor patch without a second screen overlay or bitmap allocations. */
 internal class PixelZoomView(context:Context,private val side:Int,private val pixels:IntArray):View(context){
-    private val pen=Paint()
+    private val pen=Paint().apply{isFilterBitmap=false}
+    private val bitmap=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+    private val destination=RectF()
     var available=false
         set(v){if(field!=v){field=v;invalidate()}}
+    fun refresh(){bitmap.setPixels(pixels,0,side,0,0,side,side);invalidate()}
     override fun onDraw(c:Canvas){
         if(!available)return
-        val step=minOf(width,height).toFloat()/side
-        if(step<=0)return
-        pen.style=Paint.Style.FILL
-        for(j in 0 until side)for(i in 0 until side){pen.color=pixels[j*side+i];c.drawRect(i*step,j*step,(i+1)*step,(j+1)*step,pen)}
-        val x=width/2f;val y=height/2f
+        val size=minOf(width,height).toFloat()
+        if(size<=0)return
+        val step=size/side
+        destination.set(0f,0f,size,size)
+        pen.isAntiAlias=false;pen.isFilterBitmap=false
+        c.drawBitmap(bitmap,null,destination,pen)
+        val x=size/2;val y=size/2
         pen.isAntiAlias=true;pen.color=Color.BLACK;c.drawCircle(x,y,step*.65f,pen)
-        pen.color=Color.WHITE;c.drawCircle(x,y,step*.43f,pen);pen.isAntiAlias=false
+        pen.color=Color.WHITE;c.drawCircle(x,y,step*.43f,pen)
     }
 }
 

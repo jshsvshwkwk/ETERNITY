@@ -19,7 +19,7 @@ internal class TradeGlyph(context:Context, icon:String, private val tint:Int):Vi
         val size=minOf(width,height)*(if(icon=="snowflake") .98f else .60f)
         if(size<=0)return
         c.save();c.translate((width-size)/2,(height-size)/2);c.scale(size/24,size/24)
-        pen.style=Paint.Style.STROKE; pen.color=tint
+        pen.style=Paint.Style.STROKE; pen.color=tint; pen.strokeWidth=2.05f
         fill.color=tint; soft.color=tint
         fun line(x:Float,y:Float,a:Float,b:Float)=c.drawLine(x,y,a,b,pen)
         fun poly(vararg v:Float){path.reset();path.moveTo(v[0],v[1]);for(i in 2 until v.size step 2)path.lineTo(v[i],v[i+1]);c.drawPath(path,pen)}
@@ -29,7 +29,7 @@ internal class TradeGlyph(context:Context, icon:String, private val tint:Int):Vi
             "stop"->c.drawRoundRect(6f,6f,18f,18f,3f,3f,fill)
             "close"->{line(7f,7f,17f,17f);line(17f,7f,7f,17f)}
             "min"->line(6f,12f,18f,12f)
-            "terminal"->{poly(5f,6f,11f,12f,5f,18f);line(13f,18f,20f,18f)}
+            "terminal","document"->{poly(6f,3f,14f,3f,19f,8f,19f,21f,6f,21f,6f,3f);poly(14f,3f,14f,8f,19f,8f);line(9f,12f,16f,12f);line(9f,16f,16f,16f)}
             "power"->{c.drawArc(4f,4f,20f,20f,-55f,290f,false,pen);line(12f,2f,12f,11f)}
             "snowflake"->{
                 pen.strokeWidth=2.16f

@@ -2,7 +2,6 @@ package com.eternity.app
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -42,12 +41,7 @@ import androidx.navigation.NavHostController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-
-private tailrec fun Context.findActivity():Activity? = when(this){
-    is Activity -> this
-    is ContextWrapper -> if(baseContext===this)null else baseContext.findActivity()
-    else -> null
-}
+import kotlin.math.roundToInt
 
 @Composable
 private fun captureLauncher(onError: (String)->Unit): (String)->Unit {
@@ -59,7 +53,7 @@ private fun captureLauncher(onError: (String)->Unit): (String)->Unit {
             try {
                 val i = Intent(c, TradeCaptureService::class.java).putExtra("code",r.resultCode).putExtra("data",data).putExtra("mode",mode)
                 if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
-                c.findActivity()?.moveTaskToBack(true)
+                // Keep the activity visible; the user can switch apps when ready.
             } catch (e: Exception) { onError(e.message ?: "Ошибка запуска") }
         } else onError("Захват экрана не разрешён")
     }
@@ -212,13 +206,13 @@ internal fun TradeParticlesScreen(nav:NavHostController){
                 Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Row(Modifier.fillMaxWidth().height(23.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){SnowflakeMark(Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text("0.03 ETERNITY",color=p.text,fontWeight=FontWeight.Bold,fontSize=15.sp)}
                     Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        listOf("play","terminal","power").forEach{symbol->AndroidView(factory={TradeGlyph(it,symbol,p.accent2.toArgb())},modifier=Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(p.panel2.copy(alpha=1f)).border(1.dp,p.border,RoundedCornerShape(5.dp)))}
+                        listOf("play","document","power").forEach{symbol->AndroidView(factory={TradeGlyph(it,symbol,p.accent2.toArgb())},modifier=Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(p.panel2.copy(alpha=1f)).border(1.dp,p.border,RoundedCornerShape(5.dp)))}
                     }
                 }
             }
         }
-        Text("Прозрачность · ${(opacity*100).toInt()}%",color=p.text,fontWeight=FontWeight.Medium)
-        Slider(value=opacity,onValueChange={opacity=it},onValueChangeFinished={TradeStore.update(c){it.copy(opacity=opacity)}},valueRange=.35f..1f)
+        Text("Прозрачность · ${(opacity*100).roundToInt()}%",color=p.text,fontWeight=FontWeight.Medium)
+        EternitySlider(value=opacity,onValueChange={opacity=it},onValueChangeFinished={TradeStore.update(c){it.copy(opacity=opacity)}},valueRange=.01f..1f)
         ParticleSettingsPanel(controller,weather,script=true)
     }
 }

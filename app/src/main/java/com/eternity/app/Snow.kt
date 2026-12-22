@@ -36,7 +36,6 @@ import kotlin.math.*
 import kotlin.random.Random
 
 private const val MAX_FLAKES = 160
-private const val FRAME_NS = 16_666_667L
 
 internal data class SnowOptions(
     val enabled: Boolean = false,
@@ -142,15 +141,7 @@ private fun SnowCanvas(options: SnowOptions, registry: LandingRegistry?, preview
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(lifecycle, engine) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var next = 0L
-            while (true) {
-                withFrameNanos { now ->
-                    if (next == 0L || now + 500_000L >= next) {
-                        frame.longValue = now
-                        next = if (next == 0L || now - next > FRAME_NS * 2) now + FRAME_NS else next + FRAME_NS
-                    }
-                }
-            }
+            while (true) withFrameNanos { now -> frame.longValue = now }
         }
     }
     Canvas(modifier.graphicsLayer().onGloballyPositioned { origin.value = it.positionInRoot() }) {
@@ -225,10 +216,10 @@ private fun SnowColorSlider(controller: SnowController, text: Color, muted: Colo
             controller.change(controller.options.copy(color = SnowColorScale.colorAt(value)), save = false)
         }, modifier = Modifier.fillMaxWidth(), onValueChangeFinished = controller::persist,
             thumb = {
-                Box(Modifier.size(24.dp).background(Color(controller.options.color), CircleShape)
-                    .border(3.dp, Color.White, CircleShape).border(1.dp, Color.Black, CircleShape))
+                Box(Modifier.size(14.dp).background(Color(controller.options.color), CircleShape)
+                    .border(1.dp, Color.White, CircleShape).border(1.dp, Color.Black, CircleShape))
             }, track = {
-                Box(Modifier.fillMaxWidth().height(12.dp).clip(trackShape).background(gradient)
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(trackShape).background(gradient)
                     .border(1.dp, border, trackShape))
             })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -246,7 +237,7 @@ private fun SnowSlider(label: String, valueLabel: String, value: Float, range: C
             Text(label, color = text, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(valueLabel, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
-        Slider(value = value, onValueChange = change, valueRange = range, onValueChangeFinished = finish)
+        EternitySlider(value = value, onValueChange = change, valueRange = range, onValueChangeFinished = finish)
     }
 }
 

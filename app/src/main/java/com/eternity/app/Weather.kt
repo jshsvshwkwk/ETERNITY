@@ -62,13 +62,7 @@ internal fun WeatherOverlay(controller: WeatherController, snow: SnowController,
     val origin = remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(lifecycle, engine) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var next = 0L
-            while (true) withFrameNanos { now ->
-                if (next == 0L || now + 500_000L >= next) {
-                    frame.longValue = now
-                    next = if (next == 0L || now - next > 33_333_334L) now + 16_666_667L else next + 16_666_667L
-                }
-            }
+            while (true) withFrameNanos { now -> frame.longValue = now }
         }
     }
     Canvas(modifier.graphicsLayer().onGloballyPositioned { origin.value = it.positionInRoot() }) {
@@ -82,32 +76,29 @@ internal class WeatherEngine(private val random: Random = Random.Default) {
     private val fx = FloatArray(36); private val fy = FloatArray(36); private val phase = FloatArray(36)
     private val rest = FloatArray(36); private val target = arrayOfNulls<Any>(36)
     private val rx = FloatArray(100); private val ry = FloatArray(100); private val depth = FloatArray(100)
-    private val puddles = FloatArray(5); private val ripple = FloatArray(5)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bolt = Path(); private val branches = Path()
     private var tints=WeatherTints(ParticleTint.FIREFLY,ParticleTint.LIGHTNING,ParticleTint.RAIN)
     private val glowStops=floatArrayOf(0f,.19f,.43f,1f)
-    private val mistStops=floatArrayOf(0f,.45f,1f)
     private var glow=RadialGradient(0f,0f,1f,tints.glowColors,glowStops,Shader.TileMode.CLAMP)
-    private var mist=RadialGradient(0f,0f,1f,tints.mistColors,mistStops,Shader.TileMode.CLAMP)
     private fun updateTints(o:WeatherOptions) {
         val fireflyChanged=tints.firefly!=o.fireflyColor
         val rainChanged=tints.rain!=o.rainColor
         if(!fireflyChanged&&!rainChanged&&tints.lightning==o.lightningColor)return
         tints=WeatherTints(o.fireflyColor,o.lightningColor,o.rainColor)
         if(fireflyChanged)glow=RadialGradient(0f,0f,1f,tints.glowColors,glowStops,Shader.TileMode.CLAMP)
-        if(rainChanged)mist=RadialGradient(0f,0f,1f,tints.mistColors,mistStops,Shader.TileMode.CLAMP)
     }
     private var w = 0f; private var h = 0f; private var d = 1f; private var last = 0L; private var time = 0f
     private var nextStrike = 2.5f; private var strikeAge = -1f; private var strikeToken: Any? = null
-    private var nextLanding = 1.5f; private var hazeAge = -1f; private var nextHaze = 4f; private var hazeX = .4f; private var hazeY = .4f
+    private var nextLanding = 1.5f
+    private var lastRate = -1f
     private var hadFireflies = false; private var hadRain = false; private var hadLightning = false
     private fun resetRain(i: Int, initial: Boolean = false) { rx[i] = random.nextFloat() * w; ry[i] = if (initial) random.nextFloat() * h else -random.nextFloat() * 65f * d; depth[i] = .45f + random.nextFloat() * .85f }
     private fun resetFireflies() {
         for (i in fx.indices) { fx[i] = random.nextFloat() * w; fy[i] = random.nextFloat() * h; phase[i] = random.nextFloat() * 6.28f; rest[i] = 0f; target[i] = null }
         nextLanding = time + 1.5f
     }
-    private fun resetRain() { for (i in rx.indices) resetRain(i, true); puddles.fill(0f); ripple.fill(0f); hazeAge = -1f; nextHaze = time + 4f }
+    private fun resetRain() { for (i in rx.indices) resetRain(i, true) }
     fun draw(c: NativeCanvas, width: Float, height: Float, density: Float, now: Long, o: WeatherOptions, registry: LandingRegistry, origin: Offset) {
         if (width <= 0f || height <= 0f || density <= 0f) return
         updateTints(o)
@@ -119,7 +110,8 @@ internal class WeatherEngine(private val random: Random = Random.Default) {
         if (o.rain) { if (!hadRain) resetRain(); drawRain(c, dt, o.rainCount.coerceIn(25, 100)) }
         if (o.fireflies) { if (!hadFireflies) resetFireflies(); drawFireflies(c, dt, o.fireflyCount.coerceIn(8, 36), registry, origin) }
         if (o.lightning) {
-            if (!hadLightning) { strikeAge = -1f; strikeToken = null; nextStrike = time + 2.5f }
+            if (!hadLightning) { strikeAge = -1f; strikeToken = null; nextStrike = time + .35f }
+            if(lastRate!=o.lightningRate){nextStrike=min(nextStrike,time+VisualMotion.lightningGap(o.lightningRate,0f));lastRate=o.lightningRate}
             drawLightning(c, dt, o.lightningRate, registry, origin)
         } else { strikeAge = -1f; strikeToken = null }
         hadRain = o.rain; hadFireflies = o.fireflies; hadLightning = o.lightning
@@ -195,7 +187,7 @@ internal class WeatherEngine(private val random: Random = Random.Default) {
         if (strikeAge < 0f && time >= nextStrike) startStrike(registry, origin)
         if (strikeAge < 0f) return
         strikeAge += dt
-        if (strikeAge >= .85f) { strikeAge = -1f; strikeToken = null; nextStrike = time + 5f + (1f - rate.coerceIn(0f, 1f)) * 8f + random.nextFloat() * 3f; return }
+        if (strikeAge >= .85f) { strikeAge = -1f; strikeToken = null; nextStrike = time + VisualMotion.lightningGap(rate,random.nextFloat()); return }
         // One short pulse, followed by a low-contrast decay; never a full-screen flash.
         val alpha = if (strikeAge < .055f) strikeAge / .055f else (1f - (strikeAge - .055f) / .795f).coerceIn(0f, 1f).pow(2)
         paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
@@ -213,37 +205,24 @@ internal class WeatherEngine(private val random: Random = Random.Default) {
         paint.style = Paint.Style.FILL
     }
     private fun drawRain(c: NativeCanvas, dt: Float, count: Int) {
-        paint.shader = null; paint.strokeCap = Paint.Cap.ROUND; paint.style = Paint.Style.STROKE
-        for (i in 0 until count) {
-            val z = depth[i]; rx[i] += 18f * z * d * dt; ry[i] += (240f + 150f * z) * d * dt
-            if (rx[i] > w + 8f * d) rx[i] = -8f * d
-            if (ry[i] >= h - 4f * d) {
-                val index = (rx[i] / w * puddles.size).toInt().coerceIn(0, puddles.lastIndex)
-                puddles[index] = (puddles[index] + .016f * z).coerceAtMost(1f); ripple[index] = 1f
-                resetRain(i)
-            }
-            paint.color = tints.rainDrop; paint.alpha = (45 + z * 70).toInt().coerceIn(0, 155); paint.strokeWidth = (.55f + z * .45f) * d
-            c.drawLine(rx[i], ry[i], rx[i] - 1.5f * z * d, ry[i] - (8f + 12f * z) * d, paint)
+        // Fine diagonal rain, with a translucent tapered tail and a bright short tip.
+        // Drops leave the bottom of the viewport: no puddles, haze or accumulation.
+        paint.shader=null; paint.style=Paint.Style.STROKE; paint.strokeCap=Paint.Cap.ROUND
+        val wind=38f*d
+        for(i in 0 until count){
+            val z=depth[i]
+            val speed=(200f+210f*z)*d
+            rx[i]+=wind*z*dt; ry[i]+=speed*dt
+            if(ry[i]>h+18f*d)resetRain(i)
+            if(rx[i]>w+12f*d)rx[i]=-12f*d
+            val x=rx[i];val y=ry[i];val len=(9f+15f*z)*d
+            val lean=len*wind*z/speed
+            paint.color=tints.rainDrop
+            paint.alpha=(20f+24f*z).toInt();paint.strokeWidth=(.65f+.35f*z)*d
+            c.drawLine(x-lean,y-len,x-lean*.40f,y-len*.40f,paint)
+            paint.alpha=(55f+52f*z).toInt();paint.strokeWidth=(.55f+.40f*z)*d
+            c.drawLine(x-lean*.40f,y-len*.40f,x,y,paint)
         }
-        for (i in puddles.indices) {
-            puddles[i] = (puddles[i] - dt * .008f).coerceAtLeast(0f); ripple[i] = (ripple[i] - dt * 1.6f).coerceAtLeast(0f)
-            val amount = puddles[i]; if (amount < .02f) continue
-            val cx = w * (i + .5f) / puddles.size; val cy = h - 5f * d; val half = min(w / puddles.size * .44f, (7f + amount * 31f) * d); val tall = (1.5f + amount * 4f) * d
-            paint.style = Paint.Style.FILL; paint.color = tints.rainPuddle; paint.alpha = (40 + amount * 55).toInt(); c.drawOval(cx - half, cy - tall, cx + half, cy + tall, paint)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = .65f * d; paint.color = tints.rainRipple; paint.alpha = (ripple[i] * 125).toInt(); val r = half * (1f - ripple[i] * .7f)
-            c.drawOval(cx - r, cy - tall * .55f, cx + r, cy + tall * .55f, paint)
-        }
-        if (hazeAge < 0f && time >= nextHaze) { hazeAge = 0f; hazeX = .15f + random.nextFloat() * .7f; hazeY = .2f + random.nextFloat() * .55f }
-        if (hazeAge >= 0f) {
-            hazeAge += dt
-            if (hazeAge > 2.8f) { hazeAge = -1f; nextHaze = time + 4f + random.nextFloat() * 6f }
-            else {
-                val alpha = sin(hazeAge / 2.8f * PI).toFloat().coerceAtLeast(0f)
-                // Soft wet-glass haze, not a costly backdrop blur/readback of the whole UI.
-                paint.style = Paint.Style.FILL; paint.shader = mist; paint.alpha = (alpha * 160).toInt()
-                c.save(); c.translate(w * hazeX, h * hazeY); c.scale(70f * d, 105f * d); c.drawCircle(0f, 0f, 1f, paint); c.restore(); paint.shader = null
-            }
-        }
-        paint.style = Paint.Style.FILL
+        paint.style=Paint.Style.FILL
     }
 }
