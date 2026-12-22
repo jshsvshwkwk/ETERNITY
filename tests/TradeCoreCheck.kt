@@ -89,4 +89,17 @@ fun main() {
     println("PASS: pasted coordinates, bounds, inclusive corners, decimal color, no custom price cap and compact panel geometry")
     println("PASS: new picker navigation, geometry and centering across 25 display combinations")
     println("PASS: 13 fields, 17 coordinate confirmations, invalid rectangle retry, individual edit, limits, 25 screen/density combinations")
+    for((w,h) in listOf(1920 to 1080,1080 to 1920,1280 to 720,720 to 1280,2560 to 1440)) for(d in listOf(1f,2f,3f,4f,5f)){
+        val u=TradeOverlayGeometry.unit(w,h,d,224,.60f)
+        for(old in TradePanelMode.entries) for(next in TradePanelMode.entries){
+            val ow=(old.width*u).roundToInt();val oh=(old.height*u).roundToInt()
+            val nw=(next.width*u).roundToInt();val nh=(next.height*u).roundToInt()
+            for(x in listOf(0,(w-ow)/2,w-ow)) for(y in listOf(0,(h-oh)/2,h-oh)){
+                val nx=TradePanelGeometry.resizeAxis(w,x,ow,nw);val ny=TradePanelGeometry.resizeAxis(h,y,oh,nh)
+                check(nx>=0&&ny>=0&&nx+nw<=w&&ny+nh<=h)
+                if(old==next)check(nx==x&&ny==y)
+            }
+        }
+    }
+    println("PASS: 2025 panel resize and placement cases")
 }

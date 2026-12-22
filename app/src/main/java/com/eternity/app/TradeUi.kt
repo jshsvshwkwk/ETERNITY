@@ -148,7 +148,6 @@ internal fun TradeEditorScreen(nav: NavHostController, topLevel:Boolean=false) {
         val metrics=android.util.DisplayMetrics().also{(c.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(it)}
         val w=if(config.width>0)config.width else metrics.widthPixels;val h=if(config.height>0)config.height else metrics.heightPixels
         TradeField.entries.forEach { f ->
-            when(f){TradeField.REQUEST->TradeSection("Области чисел",p);TradeField.OPEN->TradeSection("Кнопки",p);TradeField.MAIN->TradeSection("Цветовые маркеры",p);else->Unit}
             CoordinateEditor(f,config.selections[f],w,h,p){selection->save{it.copy(width=w,height=h,selections=it.selections+(f to selection))}}
         }
         TradeSection("Пресеты",p)
@@ -178,9 +177,13 @@ private fun CoordinateEditor(field:TradeField,saved:TradeSelection?,w:Int,h:Int,
     fun commit(){candidate?.let{if(changed)onSave(it)};focus.clearFocus()}
     val shape=RoundedCornerShape(4.dp)
     Column(Modifier.fillMaxWidth().background(p.panel,shape).border(1.dp,p.border,shape).padding(9.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically){Text(field.title,Modifier.weight(1f),color=p.text,fontSize=14.sp,fontWeight=FontWeight.Medium);IconButton(onClick={commit()},enabled=changed,modifier=Modifier.size(32.dp)){Icon(Icons.Outlined.Check,"Сохранить",tint=if(changed)p.accent2 else p.muted)}}
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            CoordinateInputField(if(field.kind==2)"Левый верхний" else "Координата",first,{first=it},Modifier.weight(1f),p,{commit()},candidate==null)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            Spacer(Modifier.size(32.dp))
+            Text(field.title,Modifier.weight(1f),color=p.text,fontSize=14.sp,fontWeight=FontWeight.Bold,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            IconButton(onClick={commit()},enabled=changed,modifier=Modifier.size(32.dp)){Icon(Icons.Outlined.Check,"Сохранить",tint=if(changed)p.accent2 else p.muted)}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.Bottom){
+            CoordinateInputField(if(field.kind==2)"Левый верхний" else "",first,{first=it},Modifier.weight(1f),p,{commit()},candidate==null)
             if(field.kind==2)CoordinateInputField("Правый нижний",second,{second=it},Modifier.weight(1f),p,{commit()},candidate==null)
             if(field.kind==1)CoordinateInputField("Цвет",color,{color=it},Modifier.weight(1f),p,{commit()},candidate==null)
         }
@@ -189,7 +192,7 @@ private fun CoordinateEditor(field:TradeField,saved:TradeSelection?,w:Int,h:Int,
 
 @Composable
 private fun CoordinateInputField(label:String,value:String,change:(String)->Unit,modifier:Modifier,p:Palette,commit:()->Unit,invalid:Boolean){
-    Column(modifier){Text(label,color=p.muted,fontSize=11.sp);OutlinedTextField(value=value,onValueChange=change,singleLine=true,shape=RoundedCornerShape(4.dp),modifier=Modifier.fillMaxWidth(),textStyle=androidx.compose.ui.text.TextStyle(fontSize=13.sp),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={commit()}),isError=value.isNotBlank()&&invalid)}
+    Column(modifier){if(label.isNotEmpty()) Text(label,color=p.muted,fontSize=11.sp);OutlinedTextField(value=value,onValueChange=change,singleLine=true,shape=RoundedCornerShape(4.dp),modifier=Modifier.fillMaxWidth(),textStyle=androidx.compose.ui.text.TextStyle(fontSize=13.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={commit()}),isError=value.isNotBlank()&&invalid)}
 }
 
 @Composable
@@ -204,7 +207,11 @@ internal fun TradeParticlesScreen(nav:NavHostController){
             Box(Modifier.width(224.dp).height(84.dp).alpha(opacity).clip(RoundedCornerShape(8.dp)).background(p.panel.copy(alpha=1f)).border(1.dp,p.border,RoundedCornerShape(8.dp))){
                 AndroidView(factory={TradePanelParticles(it,controller.options,density,weather.options)},update={it.update(controller.options,weather.options)},modifier=Modifier.matchParentSize())
                 Column(Modifier.fillMaxSize().padding(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                    Row(Modifier.fillMaxWidth().height(23.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){SnowflakeMark(Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text("0.03 ETERNITY",color=p.text,fontWeight=FontWeight.Bold,fontSize=15.sp)}
+                    Row(Modifier.fillMaxWidth().height(23.dp),verticalAlignment=Alignment.CenterVertically){
+                        AndroidView(factory={TradeGlyph(it,"info",p.accent2.toArgb())},modifier=Modifier.size(23.dp))
+                        Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){SnowflakeMark(Modifier.size(18.dp));Spacer(Modifier.width(4.dp));Text("0.03 ETERNITY",color=p.text,fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=1)}
+                        AndroidView(factory={TradeGlyph(it,"min",p.accent2.toArgb())},modifier=Modifier.size(23.dp))
+                    }
                     Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         listOf("play","document","power").forEach{symbol->AndroidView(factory={TradeGlyph(it,symbol,p.accent2.toArgb())},modifier=Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(p.panel2.copy(alpha=1f)).border(1.dp,p.border,RoundedCornerShape(5.dp)))}
                     }

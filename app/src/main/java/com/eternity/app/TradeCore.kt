@@ -70,3 +70,14 @@ internal object TradeCoordinateInput {
         return s.takeIf{it.valid(field,w,h)}
     }
 }
+
+/** The small launcher restores the last expanded view without changing engine state. */
+internal enum class TradePanelMode(val width:Int,val height:Int) {
+    CONTROLS(224,84), INFO(224,148), COLLAPSED(42,42)
+}
+internal object TradePanelGeometry {
+    fun resizeAxis(screen:Int,oldStart:Int?,oldSize:Int?,newSize:Int):Int {
+        val start=if(oldStart==null||oldSize==null) (screen-newSize)/2 else oldStart+(oldSize-newSize)/2
+        return start.coerceIn(0,(screen-newSize).coerceAtLeast(0))
+    }
+}

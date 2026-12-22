@@ -29,6 +29,8 @@ internal class TradeGlyph(context:Context, icon:String, private val tint:Int):Vi
             "stop"->c.drawRoundRect(6f,6f,18f,18f,3f,3f,fill)
             "close"->{line(7f,7f,17f,17f);line(17f,7f,7f,17f)}
             "min"->line(6f,12f,18f,12f)
+            "info"->{c.drawCircle(12f,12f,9f,pen);c.drawCircle(12f,7.5f,1.3f,fill);line(12f,11f,12f,16.5f)}
+            "controls"->{c.drawRoundRect(3f,5f,21f,19f,2.5f,2.5f,pen);fillPoly(9f,8f,16f,12f,9f,16f)}
             "terminal","document"->{poly(6f,3f,14f,3f,19f,8f,19f,21f,6f,21f,6f,3f);poly(14f,3f,14f,8f,19f,8f);line(9f,12f,16f,12f);line(9f,16f,16f,16f)}
             "power"->{c.drawArc(4f,4f,20f,20f,-55f,290f,false,pen);line(12f,2f,12f,11f)}
             "snowflake"->{

@@ -10,16 +10,17 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.TimeUnit
 
-internal data class TradeStatus(val request: Long? = null, val lot: Long? = null, val bids: Int = 0, val purchases: Int = 0, val message: String = "Ожидание")
+internal data class TradeStatus(val request: Long? = null, val lot: Long? = null, val bids: Int = 0, val purchases: Int = 0, val message: String = "Ожидание", val balance: Long? = null)
 internal class TradeEngine(private val context: Context, private val frames: TradeFrames, private val config: TradeConfig,
     private val allowed: () -> Boolean, private val pointClear: (TradeSelection, Boolean) -> Boolean,
-    private val publish: (TradeStatus) -> Unit) {
+    private val infoVisible: () -> Boolean = { false }, private val publish: (TradeStatus) -> Unit) {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private data class Cached(val hash: Long, val price: Long?)
     private val cache = HashMap<TradeField,Cached>()
     private var state = TradeStatus()
     private var purchaseSeen = false
     private var activeOrder = false
+    private var lastBalancePoll = -2000L
     private fun selection(f: TradeField) = config.selections.getValue(f)
     private fun check() { if (!allowed() || TradeAccessibility.instance == null || TradeAccessibility.foreground != config.target) throw InterruptedException() }
     private fun guard(f: TradeField): Boolean = pointClear(selection(f),false) && frames.matches(selection(f))
@@ -36,16 +37,26 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
         if (TradeAccessibility.instance?.tap(s.x,s.y,config.target,allowed) != true) error("Нажатие отменено")
         waitFor("Нет свежего кадра") { frames.fresh(seq) }
     }
-    private fun price(f: TradeField): Long? {
+    private fun price(f: TradeField, timeoutMs:Long=3000): Long? {
         check(); val s = selection(f); if (!pointClear(s,true)) error("Панель закрывает ${f.title}")
         val old = cache[f]; val crop = frames.crop(s,old?.hash) ?: return null
         val bitmap = crop.bitmap ?: return old?.price
         // ML Kit bundled model: no network dependency. Do not recycle while an async task still owns the bitmap.
         val task = recognizer.process(InputImage.fromBitmap(bitmap,0))
         task.addOnCompleteListener { bitmap.recycle() }
-        val text = Tasks.await(task,3,TimeUnit.SECONDS).text
+        val text = Tasks.await(task,timeoutMs,TimeUnit.MILLISECONDS).text
         val value = TradePrice.parse(text)
         cache[f] = Cached(crop.hash,value); check(); return value
+    }
+    private fun refreshInfoBalance() {
+        if(!infoVisible()) return
+        val now=SystemClock.elapsedRealtime()
+        if(now-lastBalancePoll<2000 || !pointClear(selection(TradeField.BALANCE),true))return
+        lastBalancePoll=now
+        try {
+            val balance=price(TradeField.BALANCE,350) ?: return
+            if(state.balance!=balance){state=state.copy(balance=balance);publish(state)}
+        } catch(e:InterruptedException){throw e} catch(_:Exception){ /* Optional read; mandatory pre-confirmation check remains. */ }
     }
     private fun purchase() {
         val s = config.selections[TradeField.PURCHASE] ?: return
@@ -87,7 +98,7 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
                     if (req > previous!!) {
                         if (candidate == req && lot == currentLot) bid = TradePrice.bid(req,currentLot)
                         candidate = req; lot = currentLot
-                    } else { candidate = null; lot = null }
+                    } else { candidate = null; lot = null; refreshInfoBalance() }
                     if (bid == null) Thread.sleep(12)
                 }
                 val value = bid ?: error("Цена")
@@ -99,6 +110,7 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
                 // Re-read market and lot before the irreversible confirmation; verify the current market price and available balance.
                 val reqNow = price(TradeField.REQUEST); val lotNow = price(TradeField.LOT)
                 val balance = price(TradeField.BALANCE) ?: error("Не удалось прочитать баланс")
+                if (state.balance != balance) { state = state.copy(balance=balance); publish(state) }
                 if (value > balance) error("Недостаточно средств")
                 if (reqNow == null || lotNow == null || TradePrice.bid(reqNow,lotNow)!=value) error("Цена изменилась перед подтверждением")
                 purchaseSeen = config.selections[TradeField.PURCHASE]?.let { frames.matches(it) } ?: false
