@@ -5,13 +5,24 @@ import android.graphics.*
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 
-internal class TradePanelParticles(context: Context, private val options: SnowOptions, private val unit: Float) : View(context) {
+internal class TradePanelParticles(context: Context, private var options: SnowOptions, private val unit: Float, private var weather:WeatherOptions=WeatherOptions()) : View(context) {
     private val engine=SnowEngine(false, particlesOnly=true)
+    private val weatherEngine=WeatherEngine()
+    private val registry=LandingRegistry()
+    private fun scaled(o:SnowOptions)=o.copy(count=(o.count*.30f).toInt().coerceIn(12,48))
+    private var renderOptions=scaled(options)
+    fun update(snow:SnowOptions, atmospheric:WeatherOptions){
+        if(options==snow&&weather==atmospheric)return
+        options=snow;renderOptions=scaled(snow);weather=atmospheric;invalidate()
+    }
     override fun onDraw(canvas: Canvas) {
-        if(!options.enabled)return
-        engine.draw(canvas,width.toFloat(),height.toFloat(),unit,System.nanoTime(),options,null,Offset.Zero)
+        if(!options.enabled&&!weather.any)return
+        val now=System.nanoTime();val w=width.toFloat();val h=height.toFloat()
+        if(options.enabled)engine.draw(canvas,w,h,unit,now,renderOptions,null,Offset.Zero)
+        if(weather.any)weatherEngine.draw(canvas,w,h,unit,now,weather,registry,Offset.Zero)
         if(isShown)postInvalidateDelayed(33)
     }
+    override fun onWindowVisibilityChanged(visibility:Int){super.onWindowVisibilityChanged(visibility);if(visibility==VISIBLE)invalidate()}
 }
 
 /** Magnifies the current compositor patch without a second screen overlay or bitmap allocations. */
@@ -34,4 +45,5 @@ internal class PixelZoomView(context:Context,private val side:Int,private val pi
 internal object TradeParticleSettings {
     fun controller(c:Context)=SnowController(c.getSharedPreferences("eternity_trade_particles",Context.MODE_PRIVATE))
     fun read(c:Context)=controller(c).options
+    fun weather(c:Context)=WeatherController(c.getSharedPreferences("eternity_trade_particles",Context.MODE_PRIVATE))
 }

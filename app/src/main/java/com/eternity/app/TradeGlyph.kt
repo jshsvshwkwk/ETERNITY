@@ -16,7 +16,7 @@ internal class TradeGlyph(context:Context, icon:String, private val tint:Int):Vi
     private val path=Path()
     override fun onDraw(c:Canvas){
         super.onDraw(c)
-        val size=minOf(width,height)*.60f
+        val size=minOf(width,height)*(if(icon=="snowflake") .98f else .60f)
         if(size<=0)return
         c.save();c.translate((width-size)/2,(height-size)/2);c.scale(size/24,size/24)
         pen.style=Paint.Style.STROKE; pen.color=tint
@@ -29,6 +29,13 @@ internal class TradeGlyph(context:Context, icon:String, private val tint:Int):Vi
             "stop"->c.drawRoundRect(6f,6f,18f,18f,3f,3f,fill)
             "close"->{line(7f,7f,17f,17f);line(17f,7f,7f,17f)}
             "min"->line(6f,12f,18f,12f)
+            "terminal"->{poly(5f,6f,11f,12f,5f,18f);line(13f,18f,20f,18f)}
+            "power"->{c.drawArc(4f,4f,20f,20f,-55f,290f,false,pen);line(12f,2f,12f,11f)}
+            "snowflake"->{
+                pen.strokeWidth=2.16f
+                for(i in 0 until 6){c.save();c.rotate(i*60f,12f,12f);line(12f,12f,12f,1.68f);pen.strokeWidth=1.69f;poly(9.82f,4.71f,12f,7.05f,14.18f,4.71f);pen.strokeWidth=2.16f;c.restore()}
+                c.drawCircle(12f,12f,1.08f,fill)
+            }
             "target"->{
                 c.drawCircle(12f,12f,7f,pen);c.drawCircle(12f,12f,2.2f,fill)
                 line(12f,2f,12f,6.5f);line(12f,17.5f,12f,22f);line(2f,12f,6.5f,12f);line(17.5f,12f,22f,12f)

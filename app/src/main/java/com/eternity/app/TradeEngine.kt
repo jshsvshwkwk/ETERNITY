@@ -85,7 +85,7 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
                     if (previous == null) previous = req
                     if (req < previous!!) previous = req
                     if (req > previous!!) {
-                        if (candidate == req && lot == currentLot) bid = TradePrice.bid(req,currentLot,config.maxCents)
+                        if (candidate == req && lot == currentLot) bid = TradePrice.bid(req,currentLot)
                         candidate = req; lot = currentLot
                     } else { candidate = null; lot = null }
                     if (bid == null) Thread.sleep(12)
@@ -96,11 +96,11 @@ internal class TradeEngine(private val context: Context, private val frames: Tra
                 clipboard.setPrimaryClip(ClipData.newPlainText("ETERNITY",TradePrice.format(value)))
                 tap(TradeField.PASTE,TradeField.DIALOG)
                 waitFor("Введённая цена не совпадает",2200) { guard(TradeField.DIALOG) && price(TradeField.INPUT_VALUE)==value }
-                // Re-read market and lot before the irreversible confirmation; never exceed the limit.
+                // Re-read market and lot before the irreversible confirmation; verify the current market price and available balance.
                 val reqNow = price(TradeField.REQUEST); val lotNow = price(TradeField.LOT)
                 val balance = price(TradeField.BALANCE) ?: error("Не удалось прочитать баланс")
                 if (value > balance) error("Недостаточно средств")
-                if (reqNow == null || lotNow == null || TradePrice.bid(reqNow,lotNow,config.maxCents)!=value) error("Цена изменилась перед подтверждением")
+                if (reqNow == null || lotNow == null || TradePrice.bid(reqNow,lotNow)!=value) error("Цена изменилась перед подтверждением")
                 purchaseSeen = config.selections[TradeField.PURCHASE]?.let { frames.matches(it) } ?: false
                 activeOrder = true // uncertain until a verified marker; keep warning on interruption
                 tap(TradeField.CONFIRM,TradeField.DIALOG)

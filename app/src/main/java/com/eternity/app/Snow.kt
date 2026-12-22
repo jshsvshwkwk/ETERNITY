@@ -175,6 +175,7 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
             Text(if (particlesOnly) "Частицы" else "Частицы снега", color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Switch(checked = o.enabled, onCheckedChange = { controller.change(controller.options.copy(enabled = it)) })
         }
+        if(!particlesOnly){
         var previewOpen by remember { mutableStateOf(o.enabled) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Предпросмотр", color = muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -183,6 +184,7 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
             }
         }
         if (previewOpen) SnowPreview(controller, panel2, text, border, particlesOnly)
+        }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(panel2).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (if (particlesOnly) listOf("Спокойно", "Ветер") else listOf("Снежок", "Метель")).forEachIndexed { index, name ->
@@ -198,7 +200,7 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
         SnowColorSlider(controller, text, muted, border)
         SnowSlider("Размер", "${(o.radius * 10).roundToInt() / 10f} dp", o.radius, 1.5f..6f, text, accent,
             { controller.change(controller.options.copy(radius = it), false) }, controller::persist)
-        SnowSlider("Количество", o.count.toString(), o.count.toFloat(), 20f..MAX_FLAKES.toFloat(), text, accent,
+        SnowSlider(if(particlesOnly) "Плотность" else "Количество", o.count.toString(), o.count.toFloat(), 20f..MAX_FLAKES.toFloat(), text, accent,
             { controller.change(controller.options.copy(count = it.roundToInt()), false) }, controller::persist)
         SnowSlider("Скорость", "${(o.speed * 100).roundToInt()}%", o.speed, .4f..2.5f, text, accent,
             { controller.change(controller.options.copy(speed = it), false) }, controller::persist)
@@ -389,7 +391,10 @@ internal class SnowEngine(private val preview: Boolean, private val particlesOnl
             }
             if (landed || y[i] > height + r) reset(i)
             paint.alpha = (85 + z * 112).toInt().coerceIn(0, 235)
-            canvas.drawCircle(x[i], y[i], r, paint)
+            // Cached normalized snowflake path: the moving particles use true six-arm crystals.
+            canvas.save();canvas.translate(x[i],y[i]);canvas.rotate(phase[i]*57.3f+time*(if(i%2==0)12f else -9f)*o.speed);canvas.scale(r,r)
+            paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.strokeWidth=.20f
+            canvas.drawPath(flakePath,paint);canvas.restore();paint.style=Paint.Style.FILL
         }
         if (o.piles) {
             for (j in piles.indices) {

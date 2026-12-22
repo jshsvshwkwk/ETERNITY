@@ -29,13 +29,14 @@ class TradeCaptureService : Service() {
     private var root: FrameLayout?=null
     private var params: WindowManager.LayoutParams?=null
     private var picker: FrameLayout?=null
-    private var panelText: TextView?=null
     private var play: TradeGlyph?=null
-    private var statsText: TextView?=null
-    private var statusText: TextView?=null
-    private var collapsed=false
+    private var debugRoot:FrameLayout?=null
+    private var debugParams:WindowManager.LayoutParams?=null
+    @Volatile private var debugRect=Rect()
+    private var debugLog:TextView?=null
+    private val history=java.util.ArrayDeque<String>()
+    private var loggedMessage=""
     private var opacity=.92f
-    private var showOpacity=false
     private var selectedField: TradeField?=null
     private var pickerMode=false
     private var wizard=false
@@ -133,47 +134,74 @@ class TradeCaptureService : Service() {
     private fun buildPanel(){
         val f=frames?:return;if(stopped)return
         val old=params;removePanel();palette=overlayPalette(this);val p=palette!!
-        val u=overlayUnit(f,184,.43f);fun px(n:Int)=(n*u).roundToInt().coerceAtLeast(1)
-        val width=px(if(collapsed)40 else 184)
-        val height=px(if(collapsed)44 else if(showOpacity)150 else 118)
+        val u=overlayUnit(f,224,.60f);fun px(n:Int)=(n*u).roundToInt().coerceAtLeast(1)
+        val width=px(224);val height=px(84)
         val box=FrameLayout(this);root=box;box.alpha=opacity
-        box.background=cardBackground(p,u);box.clipToOutline=true
-        // Fixed dimensions for the window AND all children; particles cannot affect measurement.
-        val particles=TradeParticleSettings.read(this)
-        if(!collapsed && particles.enabled)box.addView(TradePanelParticles(this,particles,u),FrameLayout.LayoutParams(width,height))
-        val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(7),px(5),px(7),px(5))}
+        box.background=GradientDrawable().apply{setColor(p.panel.copy(alpha=1f).toArgb());cornerRadius=8*u;setStroke(px(1),p.border.toArgb())};box.clipToOutline=true
+        val particles=TradeParticleSettings.read(this);val weather=TradeParticleSettings.weather(this).options
+        if(particles.enabled||weather.any)box.addView(TradePanelParticles(this,particles,u,weather),FrameLayout.LayoutParams(width,height))
+        val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(8),px(8),px(8),px(8))}
         box.addView(content,FrameLayout.LayoutParams(width,height))
-        val title=overlayText(if(collapsed)"E" else "0.03 ETERNITY",if(collapsed)23f else 13f,u,p.accent2.toArgb()).apply{setTypeface(null,Typeface.BOLD)}
-        content.addView(title,LinearLayout.LayoutParams(-1,px(if(collapsed)32 else 20)));drag(title)
-        if(collapsed)title.setOnClickListener{collapsed=false;buildPanel()}
-        else {
-            panelText=overlayText("",12f,u,p.text.toArgb()).apply{isSingleLine=false;maxLines=2;setTypeface(null,Typeface.BOLD)}
-            content.addView(panelText,LinearLayout.LayoutParams(-1,px(30)))
-            statsText=overlayText("",10f,u,p.muted.toArgb());content.addView(statsText,LinearLayout.LayoutParams(-1,px(14)))
-            statusText=overlayText("",10f,u,p.accent2.toArgb());content.addView(statusText,LinearLayout.LayoutParams(-1,px(14)))
-            val controls=row();content.addView(controls,LinearLayout.LayoutParams(-1,px(30)))
-            fun control(v:View){controls.addView(v,LinearLayout.LayoutParams(0,-1,1f).apply{setMargins(px(2),0,px(2),0)})}
-            play=overlayButton(if(running.get())"stop" else "play","Запустить / остановить",u){if(running.get())stopTrading() else startTrading()};control(play!!)
-            control(overlayButton("min","Свернуть",u){collapsed=true;showOpacity=false;buildPanel()})
-            control(overlayButton("close","Закрыть",u){stopSelf()})
-            title.setOnLongClickListener{showOpacity=!showOpacity;buildPanel();true}
-            if(showOpacity){val seek=SeekBar(this).apply{max=65;progress=((opacity-.35f)*100).roundToInt().coerceIn(0,65);setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean){if(user){opacity=.35f+v/100f;root?.alpha=opacity}};override fun onStartTrackingTouch(s:SeekBar?){};override fun onStopTrackingTouch(s:SeekBar?){TradeStore.update(this@TradeCaptureService){it.copy(opacity=opacity)}}})};content.addView(seek,LinearLayout.LayoutParams(-1,px(32)))}
+        val heading=row().apply{gravity=Gravity.CENTER}
+        content.addView(heading,LinearLayout.LayoutParams(-1,px(23)))
+        heading.addView(TradeGlyph(this,"snowflake",p.snowflake.toArgb()),LinearLayout.LayoutParams(px(20),px(20)).apply{marginEnd=px(6)})
+        val title=overlayText("0.03 ETERNITY",15f,u,p.text.toArgb()).apply{setTypeface(null,Typeface.BOLD)}
+        heading.addView(title,LinearLayout.LayoutParams(-2,-1));drag(heading);drag(title)
+        val controls=row();content.addView(controls,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=px(6)})
+        fun control(symbol:String,desc:String,action:()->Unit):TradeGlyph{
+            val glyph=TradeGlyph(this,symbol,p.accent2.toArgb())
+            glyph.background=GradientDrawable().apply{setColor(p.panel2.copy(alpha=1f).toArgb());cornerRadius=5*u;setStroke(px(1),p.border.toArgb())}
+            glyph.contentDescription=desc;glyph.isFocusable=true;glyph.setOnClickListener{action()}
+            controls.addView(glyph,LinearLayout.LayoutParams(0,-1,1f).apply{if(controls.childCount>0)marginStart=px(6)})
+            return glyph
         }
+        play=control(if(running.get())"stop" else "play","Запустить / остановить"){if(running.get())stopTrading() else startTrading()}
+        control("terminal","Отладка"){if(debugRoot==null)openDebug() else closeDebug()}
+        control("power","Выключить"){if(running.get()||worker!=null)Toast.makeText(this,"Скрипт выключен. Проверь активный заказ",Toast.LENGTH_LONG).show();stopSelf()}
         val lp=overlayParams(width,height,(old?.x?:TradeOverlayGeometry.centered(f.width,width)).coerceIn(0,(f.width-width).coerceAtLeast(0)),(old?.y?:TradeOverlayGeometry.centered(f.height,height)).coerceIn(0,(f.height-height).coerceAtLeast(0)))
         params=lp;box.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->refreshBounds()};wm.addView(box,lp);box.post{refreshBounds()};updatePanel()
-        android.util.Log.i("ETERNITY","Trade panel ${width}x${height}px on ${f.width}x${f.height}")
     }
+    private fun openDebug(){
+        val f=frames?:return;val p=palette?:return
+        val u=overlayUnit(f,260,.75f);fun px(n:Int)=(n*u).roundToInt().coerceAtLeast(1)
+        val width=px(260);val height=px(174)
+        val box=FrameLayout(this);debugRoot=box;box.alpha=opacity;box.background=cardBackground(p,u);box.clipToOutline=true
+        val col=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(8),px(8),px(8),px(8))};box.addView(col,FrameLayout.LayoutParams(-1,-1))
+        val header=row();col.addView(header,LinearLayout.LayoutParams(-1,px(27)))
+        val title=overlayText("Отладка",14f,u,p.text.toArgb()).apply{gravity=Gravity.CENTER_VERTICAL or Gravity.START;setTypeface(null,Typeface.BOLD)};header.addView(title,LinearLayout.LayoutParams(0,-1,1f))
+        header.addView(overlayButton("close","Закрыть отладку",u){closeDebug()},LinearLayout.LayoutParams(px(30),-1))
+        val scroll=ScrollView(this);col.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        debugLog=overlayText("",11f,u,p.text.toArgb()).apply{isSingleLine=false;maxLines=Int.MAX_VALUE;ellipsize=null;gravity=Gravity.START or Gravity.TOP};scroll.addView(debugLog,FrameLayout.LayoutParams(-1,-2))
+        val panel=params;val below=(panel?.y?:0)+(root?.height?:0)+px(8)
+        val y=if(below+height<=f.height)below else ((panel?.y?:0)-height-px(8)).coerceAtLeast(0)
+        val lp=overlayParams(width,height,TradeOverlayGeometry.centered(f.width,width),y);debugParams=lp;debugRect=Rect(lp.x,lp.y,lp.x+width,lp.y+height)
+        title.setOnTouchListener(object:View.OnTouchListener{var dx=0f;var dy=0f;var x=0;var y=0
+            override fun onTouch(v:View,e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{dx=e.rawX;dy=e.rawY;x=lp.x;y=lp.y};MotionEvent.ACTION_MOVE->{lp.x=(x+(e.rawX-dx).roundToInt()).coerceIn(0,(f.width-width).coerceAtLeast(0));lp.y=(y+(e.rawY-dy).roundToInt()).coerceIn(0,(f.height-height).coerceAtLeast(0));wm.updateViewLayout(box,lp);refreshDebugBounds()}};return true}})
+        box.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->refreshDebugBounds()}
+        try{wm.addView(box,lp);box.post{refreshDebugBounds()};updatePanel()}catch(e:Exception){closeDebug();Toast.makeText(this,"Не удалось открыть отладку",Toast.LENGTH_SHORT).show()}
+    }
+    private fun refreshDebugBounds(){val v=debugRoot?:return;val a=IntArray(2);v.getLocationOnScreen(a);debugRect=Rect(a[0],a[1],a[0]+v.width,a[1]+v.height)}
+    private fun closeDebug(){debugRoot?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};debugRoot=null;debugParams=null;debugLog=null;debugRect=Rect()}
     private fun drag(v:View){v.setOnTouchListener(object:View.OnTouchListener{var sx=0f;var sy=0f;var x=0;var y=0;var moved=false;override fun onTouch(view:View,event:MotionEvent):Boolean{val lp=params?:return false;val r=root?:return false;val f=frames?:return false;when(event.actionMasked){MotionEvent.ACTION_DOWN->{sx=event.rawX;sy=event.rawY;x=lp.x;y=lp.y;moved=false;return true};MotionEvent.ACTION_MOVE->{val dx=event.rawX-sx;val dy=event.rawY-sy;if(abs(dx)+abs(dy)>dp(5))moved=true;if(moved){lp.x=(x+dx.toInt()).coerceIn(0,(f.width-r.width).coerceAtLeast(0));lp.y=(y+dy.toInt()).coerceIn(0,(f.height-r.height).coerceAtLeast(0));wm.updateViewLayout(r,lp);refreshBounds()};return true};MotionEvent.ACTION_UP->{if(!moved){if(event.eventTime-event.downTime>=500 && view.isLongClickable)view.performLongClick() else view.performClick()};return true};MotionEvent.ACTION_CANCEL->return true};return false}})}
     private fun refreshBounds(){val r=root?:return;val a=IntArray(2);r.getLocationOnScreen(a);panelRect=Rect(a[0],a[1],a[0]+r.width,a[1]+r.height)}
-    private fun removePanel(){root?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};root=null;panelText=null;statsText=null;statusText=null;play=null;panelRect=Rect()}
-    private fun updatePanel(){val s=lastStatus;panelText?.text="Запрос  ${s.request?.let(TradePrice::format)?:"—"}\nЛот  ${s.lot?.let(TradePrice::format)?:"—"}";statsText?.text="Перебивы ${s.bids}  ·  Покупки ${s.purchases}";statusText?.text=lastMessage;statusText?.contentDescription=lastMessage;play?.icon=if(running.get())"stop" else "play"}
-    private fun pointClear(s:TradeSelection,rect:Boolean):Boolean {val r=panelRect;return if(rect)!Rect.intersects(r,Rect(s.x,s.y,s.x2,s.y2)) else !r.contains(s.x,s.y)}
+    private fun removePanel(){root?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};root=null;play=null;panelRect=Rect()}
+    private fun updatePanel(){
+        if(lastMessage!=loggedMessage){loggedMessage=lastMessage;if(history.size>=24)history.removeFirst();history.addLast(lastMessage)}
+        val s=lastStatus
+        debugLog?.text="Запрос: ${s.request?.let(TradePrice::format)?:"—"}\nЛот: ${s.lot?.let(TradePrice::format)?:"—"}\nПеребивы: ${s.bids} · Покупки: ${s.purchases}\nСостояние: $lastMessage\n\n"+history.joinToString("\n")
+        play?.icon=if(running.get())"stop" else "play"
+        play?.contentDescription=if(running.get())"Остановить" else "Запустить"
+    }
+    private fun pointClear(s:TradeSelection,rect:Boolean):Boolean {
+        fun overlaps(r:Rect)=if(rect)Rect.intersects(r,Rect(s.x,s.y,s.x2,s.y2)) else r.contains(s.x,s.y)
+        return !overlaps(panelRect)&&!overlaps(debugRect)
+    }
     private fun startTrading(){
         if(worker!=null)return;val f=frames?:return;val c=TradeStore.read(this)
-        if(!captureAligned){lastMessage="Выбери весь экран";updatePanel();return}
-        if(TradeAccessibility.instance==null){lastMessage="Включи спец. возможности";updatePanel();return}
-        if(!c.ready(f.width,f.height)){lastMessage=if(c.target.isBlank())"Привяжи рынок в пипетке" else "Настрой координаты и лимит";updatePanel();return}
-        if(TradeAccessibility.instance?.activeApp()!=c.target){lastMessage="Открой настроенный рынок";updatePanel();return}
+        if(!captureAligned){lastMessage="Выбери весь экран";updatePanel();Toast.makeText(this,lastMessage,Toast.LENGTH_SHORT).show();return}
+        if(TradeAccessibility.instance==null){lastMessage="Включи спец. возможности";updatePanel();Toast.makeText(this,lastMessage,Toast.LENGTH_SHORT).show();return}
+        if(!c.ready(f.width,f.height)){lastMessage=if(c.target.isBlank())"Привяжи рынок в пипетке" else "Настрой координаты";updatePanel();Toast.makeText(this,lastMessage,Toast.LENGTH_SHORT).show();return}
+        if(TradeAccessibility.instance?.activeApp()!=c.target){lastMessage="Открой настроенный рынок";updatePanel();Toast.makeText(this,lastMessage,Toast.LENGTH_SHORT).show();return}
         running.set(true);lastStatus=TradeStatus();lastMessage="Запуск";updatePanel()
         worker=Thread({try{TradeEngine(this,f,c,{running.get()&&!stopped&&captureAligned},::pointClear){s->main.post{if(!stopped){lastStatus=s;lastMessage=s.message;updatePanel()}}}.run()}catch(e:Exception){android.util.Log.e("ETERNITY","Trade worker",e);main.post{lastMessage=e.message?:"Ошибка движка"}}finally{main.post{worker=null;running.set(false);updatePanel()}}},"ETERNITY-trade").also{it.start()}
     }
@@ -185,7 +213,7 @@ class TradeCaptureService : Service() {
         val state=TradePickerState(selectedField,wizard)
         val u=overlayUnit(f,210,.64f)
         fun px(n:Int)=(n*u).roundToInt().coerceAtLeast(1)
-        val width=px(210);val height=px(7)*2+px(88)+px(4)+px(44)+(if(calibration)px(30)+px(26) else 0)
+        val width=px(210);val height=px(7)*2+px(88)+px(4)+px(44)+(if(calibration)px(46)+px(30) else 0)
         val wrapper=FrameLayout(this);picker=wrapper
         wrapper.background=cardBackground(p,u);wrapper.clipToOutline=true
         val outer=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(7),px(7),px(7),px(7))}
@@ -267,18 +295,17 @@ class TradeCaptureService : Service() {
         coords.text="$sx, $sy"
         if(calibration){
             var anchorApp=""
-            val fieldLabel=overlayText("",11f,u,p.text.toArgb()).apply{isSingleLine=false;maxLines=2;gravity=Gravity.CENTER_VERTICAL or Gravity.START}
-            val fieldRow=row();outer.addView(fieldRow,LinearLayout.LayoutParams(-1,px(30)))
+            val fieldLabel=overlayText("",11f,u,p.text.toArgb()).apply{isSingleLine=false;maxLines=3;gravity=Gravity.CENTER_VERTICAL or Gravity.START}
+            val fieldRow=row();outer.addView(fieldRow,LinearLayout.LayoutParams(-1,px(46)))
             fieldRow.addView(fieldLabel,LinearLayout.LayoutParams(0,-1,1f))
-            val step=row();outer.addView(step,LinearLayout.LayoutParams(-1,px(26)))
+            val step=row();outer.addView(step,LinearLayout.LayoutParams(-1,px(30)))
             fun showStep(){
                 val field=state.field
-                fieldLabel.text=if(field==null)"Конец списка · ${TradeStore.read(this).selections.size}/${TradeField.entries.size} сохранено" else "${field.ordinal+1}/${TradeField.entries.size} · ${field.title}\n"+when(field.kind){2->if(state.anchor==null)"↖ Левый верхний угол" else "↘ Правый нижний угол";1->"Координата и цвет";else->"Координата кнопки"}
+                fieldLabel.text=if(field==null)"Конец списка · ${TradeStore.read(this).selections.size}/${TradeField.entries.size} сохранено" else "${field.ordinal+1}/${TradeField.entries.size} · ${field.title}\n"+when(field.kind){2->if(state.anchor==null)"↖ Левый верхний угол" else "↘ Правый нижний угол\n↖ ${state.anchor?.first}, ${state.anchor?.second}";1->"Координата и цвет";else->"Координата кнопки"}
             }
-            addIcon(step,icon("prev","Предыдущее поле"){state.previous();anchorApp="";showStep()})
-            addIcon(step,icon("reset","Сбросить текущий угол"){state.resetAnchor();anchorApp="";showStep()})
+            addIcon(step,icon("prev","Предыдущее поле"){if(state.anchor!=null)state.resetAnchor() else state.previous();anchorApp="";showStep()})
             addIcon(step,icon("next","Следующее поле"){state.next();anchorApp="";showStep()})
-            addIcon(step,icon("check","Сохранить точку"){
+            val savePoint=icon("check","Сохранить точку"){
                 val field=state.field?:run{notice("Выбери поле");return@icon}
                 if(!captureAligned||!outsidePicker()){notice("Выбери точку вне пипетки");return@icon}
                 if(field.kind==1&&!sample(true)){notice("Цвет пока недоступен");return@icon}
@@ -293,7 +320,10 @@ class TradeCaptureService : Service() {
                 val saved=try{TradeStore.update(this){old->val same=old.width==f.width&&old.height==f.height;old.copy(width=f.width,height=f.height,target=active,selections=(if(same)old.selections else emptyMap())+(field to selection))}}catch(e:Exception){android.util.Log.e("ETERNITY","Save coordinates",e);false}
                 if(!saved||TradeStore.read(this).selections[field]!=selection){notice("Ошибка сохранения");return@icon}
                 state.advance();anchorApp="";showStep();notice("Сохранено: ${field.title}")
-            });showStep()
+            }
+            val saveRow=row().apply{gravity=Gravity.CENTER; background=GradientDrawable().apply{setColor(p.accent2.copy(alpha=.18f).toArgb());cornerRadius=4*u;setStroke(px(1),p.border.toArgb())};contentDescription="Сохранить";isFocusable=true;setOnClickListener{savePoint.performClick()}}
+            saveRow.addView(TradeGlyph(this,"check",p.accent2.toArgb()),LinearLayout.LayoutParams(px(25),-1));saveRow.addView(overlayText("Сохранить",10f,u,p.text.toArgb()),LinearLayout.LayoutParams(-2,-1))
+            step.addView(saveRow,LinearLayout.LayoutParams(0,-1,2.1f).apply{setMargins(px(3),px(3),px(3),px(3))});showStep()
         }
         val lp=overlayParams(width,height,px(8),((f.height-height)/2).coerceAtLeast(0))
         // Move the card by its readout or preview, never by creating a separate reticle.
@@ -317,7 +347,7 @@ class TradeCaptureService : Service() {
     private fun closePicker(){picker?.let{try{wm.removeViewImmediate(it)}catch(_:Exception){}};picker=null}
     override fun onDestroy(){
         stopped=true;live=false;running.set(false);worker?.interrupt();main.removeCallbacksAndMessages(null)
-        closePicker();removePanel()
+        closePicker();closeDebug();removePanel()
         try{displayManager.unregisterDisplayListener(displayListener)}catch(_:Exception){}
         try{display?.release()}catch(_:Exception){}
         try{projection?.unregisterCallback(projectionCallback);projection?.stop()}catch(_:Exception){}
