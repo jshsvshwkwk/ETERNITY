@@ -173,10 +173,21 @@ class TradeCaptureService : Service() {
         val scroll=ScrollView(this);col.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         debugLog=overlayText("",11f,u,p.text.toArgb()).apply{isSingleLine=false;maxLines=Int.MAX_VALUE;ellipsize=null;gravity=Gravity.START or Gravity.TOP};scroll.addView(debugLog,FrameLayout.LayoutParams(-1,-2))
         val panel=params;val below=(panel?.y?:0)+(root?.height?:0)+px(8)
-        val y=if(below+height<=f.height)below else ((panel?.y?:0)-height-px(8)).coerceAtLeast(0)
-        val lp=overlayParams(width,height,TradeOverlayGeometry.centered(f.width,width),y);debugParams=lp;debugRect=Rect(lp.x,lp.y,lp.x+width,lp.y+height)
-        title.setOnTouchListener(object:View.OnTouchListener{var dx=0f;var dy=0f;var x=0;var y=0
-            override fun onTouch(v:View,e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{dx=e.rawX;dy=e.rawY;x=lp.x;y=lp.y};MotionEvent.ACTION_MOVE->{lp.x=(x+(e.rawX-dx).roundToInt()).coerceIn(0,(f.width-width).coerceAtLeast(0));lp.y=(y+(e.rawY-dy).roundToInt()).coerceIn(0,(f.height-height).coerceAtLeast(0));wm.updateViewLayout(box,lp);refreshDebugBounds()}};return true}})
+        val initialY=if(below+height<=f.height)below else ((panel?.y?:0)-height-px(8)).coerceAtLeast(0)
+        val lp=overlayParams(width,height,TradeOverlayGeometry.centered(f.width,width),initialY);debugParams=lp;debugRect=Rect(lp.x,lp.y,lp.x+width,lp.y+height)
+        title.setOnTouchListener(object:View.OnTouchListener{
+            private var downRawX=0f;private var downRawY=0f;private var startX=0;private var startY=0
+            override fun onTouch(v:View,e:MotionEvent):Boolean{
+                when(e.actionMasked){
+                    MotionEvent.ACTION_DOWN->{downRawX=e.rawX;downRawY=e.rawY;startX=lp.x;startY=lp.y}
+                    MotionEvent.ACTION_MOVE->{
+                        lp.x=(startX+(e.rawX-downRawX).roundToInt()).coerceIn(0,(f.width-width).coerceAtLeast(0))
+                        lp.y=(startY+(e.rawY-downRawY).roundToInt()).coerceIn(0,(f.height-height).coerceAtLeast(0))
+                        wm.updateViewLayout(box,lp);refreshDebugBounds()
+                    }
+                };return true
+            }
+        })
         box.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->refreshDebugBounds()}
         try{wm.addView(box,lp);box.post{refreshDebugBounds()};updatePanel()}catch(e:Exception){closeDebug();Toast.makeText(this,"Не удалось открыть отладку",Toast.LENGTH_SHORT).show()}
     }
