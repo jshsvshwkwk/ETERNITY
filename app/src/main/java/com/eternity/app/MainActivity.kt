@@ -521,11 +521,11 @@ private fun AppearanceScreen(
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.border, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.RestartAlt, null, tint = p.accent2); Spacer(Modifier.width(10.dp)); Text("Сбросить все цвета и эффекты", color = p.text, fontWeight = FontWeight.SemiBold) } }
         if (innerTab == 0) {
             item(key = "fps-controls") { LocalFps.current?.let { FpsSettings(it) } }
-            item(key = "snow-controls") {
-                val controller = LocalSnowController.current
-                if (controller != null) SnowSettingsPanel(controller, p.panel, p.panel2, p.text, p.muted, p.accent2, p.border)
+            item(key = "particle-controls") {
+                val snow = LocalSnowController.current
+                val weather = LocalWeather.current
+                if(snow!=null && weather!=null) ParticleSettingsPanel(snow,weather)
             }
-            item(key = "weather-controls") { LocalWeather.current?.let { WeatherSettings(it) } }
         }
     }
 }

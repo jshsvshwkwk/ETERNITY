@@ -219,7 +219,6 @@ internal fun TradeParticlesScreen(nav:NavHostController){
         }
         Text("Прозрачность · ${(opacity*100).toInt()}%",color=p.text,fontWeight=FontWeight.Medium)
         Slider(value=opacity,onValueChange={opacity=it},onValueChangeFinished={TradeStore.update(c){it.copy(opacity=opacity)}},valueRange=.35f..1f)
-        SnowSettingsPanel(controller,p.panel,p.panel2,p.text,p.muted,p.accent2,p.border,particlesOnly=true)
-        WeatherSettings(weather)
+        ParticleSettingsPanel(controller,weather,script=true)
     }
 }
