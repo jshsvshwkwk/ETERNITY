@@ -18,6 +18,8 @@ internal class TradePickerState(initial: TradeField?, wizard: Boolean) {
         val fields=listOf<TradeField?>(null)+TradeField.entries
         field=fields[(fields.indexOf(field)+1)%fields.size];resetAnchor()
     }
+    fun previous(){field=TradeField.entries.getOrNull((field?.ordinal ?: TradeField.entries.size)-1)?:TradeField.entries.first();completed=false;resetAnchor()}
+    fun next(){field=TradeField.entries.getOrNull((field?.ordinal ?: -1)+1)?:TradeField.entries.last();completed=false;resetAnchor()}
     fun select(x:Int,y:Int,color:Int):TradeSelection? {
         val current=field?:return null
         if(current.kind!=2)return TradeSelection(x,y,color=color)

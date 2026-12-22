@@ -40,6 +40,9 @@ internal object TradePrice {
 
 internal object TradeOverlayGeometry {
     fun point(x:Int,y:Int,width:Int,height:Int):Pair<Int,Int> = x.coerceIn(0,width-1) to y.coerceIn(0,height-1)
+    fun centered(screen:Int,window:Int):Int = ((screen-window)/2).coerceAtLeast(0)
+    fun patchClear(x:Int,y:Int,half:Int,left:Int,top:Int,right:Int,bottom:Int):Boolean =
+        x+half<left || x-half>=right || y+half<top || y-half>=bottom
     fun unit(width:Int,height:Int,density:Float,nominalWidth:Int,fraction:Float):Float =
         minOf(density,minOf(width,height)*fraction/nominalWidth).coerceAtLeast(.1f)
 }

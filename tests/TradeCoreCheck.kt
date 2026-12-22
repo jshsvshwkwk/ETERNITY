@@ -42,5 +42,27 @@ fun main() {
         check(TradeOverlayGeometry.point(w+10,-10,w,h)==(w-1 to 0))
         check(TradeOverlayGeometry.point(w/2,h/2,w,h)==(w/2 to h/2))
     }
+    val navigation=TradePickerState(null,true)
+    check(navigation.select(10,20,0)==null)
+    navigation.next();check(navigation.field==TradeField.LOT&&navigation.anchor==null)
+    navigation.previous();check(navigation.field==TradeField.REQUEST)
+    navigation.previous();check(navigation.field==TradeField.REQUEST)
+    repeat(TradeField.entries.size+2){navigation.next()};check(navigation.field==TradeField.PURCHASE)
+    navigation.advance();check(navigation.completed);navigation.previous();check(navigation.field==TradeField.PURCHASE&&!navigation.completed)
+    for((w,h) in listOf(1920 to 1080,1080 to 1920,1280 to 720,720 to 1280,2560 to 1440)) for(d in listOf(1f,2f,3f,4f,5f)){
+        val u=TradeOverlayGeometry.unit(w,h,d,210,.64f)
+        fun px(n:Int)=(n*u).roundToInt().coerceAtLeast(1)
+        val pw=px(210);val simple=px(7)*2+px(88)+px(4)+px(44);val wizard=simple+px(30)+px(26)
+        check(pw<=minOf(w,h)*.64f+1);check(simple<wizard&&wizard<h&&pw<w)
+        val pu=TradeOverlayGeometry.unit(w,h,d,184,.43f);val sw=(184*pu).roundToInt();val sh=(118*pu).roundToInt()
+        val cx=TradeOverlayGeometry.centered(w,sw);val cy=TradeOverlayGeometry.centered(h,sh)
+        check(cx>=0&&cy>=0&&cx+sw<=w&&cy+sh<=h)
+        check(kotlin.math.abs(cx-(w-cx-sw))<=1&&kotlin.math.abs(cy-(h-cy-sh))<=1)
+    }
+    check(!TradeOverlayGeometry.patchClear(100,100,7,100,100,200,200))
+    check(!TradeOverlayGeometry.patchClear(93,100,7,100,100,200,200))
+    check(TradeOverlayGeometry.patchClear(92,100,7,100,100,200,200))
+    check(TradeOverlayGeometry.patchClear(207,100,7,100,100,200,200))
+    println("PASS: new picker navigation, geometry and centering across 25 display combinations")
     println("PASS: 13 fields, 17 coordinate confirmations, invalid rectangle retry, individual edit, limits, 25 screen/density combinations")
 }

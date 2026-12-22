@@ -185,6 +185,7 @@ fun EternityApp(context: Context) {
                         composable("profile") { ProfileScreen(nav) }
                         composable("scanner") { TradeScriptsScreen(nav) }
                         composable("trade_editor") { TradeEditorScreen(nav) }
+                        composable("trade_particles") { TradeParticlesScreen(nav) }
                         composable("add_script") { BasicScreen("Добавить скрипт", Icons.Outlined.Add, nav) }
                         composable("stats") { BasicScreen("Статистика", Icons.Outlined.BarChart, nav) }
                         composable("leaders") { LeadersScreen(nav) }
@@ -647,6 +648,7 @@ private fun SettingsScreen(nav: NavHostController) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         PageHeader("Настройки", Icons.Outlined.Settings) { nav.popBackStack() }
+        ActionCard(Icons.Outlined.Tune, "Настройки скрипта") { nav.navigate("trade_editor") }
         ActionCard(Icons.Outlined.Palette, "Настроить цвета") { nav.navigate("visual") }
         ActionCard(Icons.Outlined.Info, "О приложении") { nav.navigate("about") }
     }

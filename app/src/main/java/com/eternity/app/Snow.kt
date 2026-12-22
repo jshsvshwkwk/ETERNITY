@@ -135,9 +135,9 @@ internal fun GlobalSnowOverlay(controller: SnowController, modifier: Modifier = 
 
 @Composable
 private fun SnowCanvas(options: SnowOptions, registry: LandingRegistry?, preview: Boolean,
-                       modifier: Modifier = Modifier) {
+                       modifier: Modifier = Modifier, particlesOnly: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val engine = remember(preview) { SnowEngine(preview) }
+    val engine = remember(preview, particlesOnly) { SnowEngine(preview, particlesOnly) }
     val origin = remember { mutableStateOf(Offset.Zero) }
     val frame = remember { mutableLongStateOf(0L) }
     LaunchedEffect(lifecycle, engine) {
@@ -165,14 +165,14 @@ private fun SnowCanvas(options: SnowOptions, registry: LandingRegistry?, preview
 
 @Composable
 internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2: Color,
-                               text: Color, muted: Color, accent: Color, border: Color) {
+                               text: Color, muted: Color, accent: Color, border: Color, particlesOnly: Boolean = false) {
     val o = controller.options
     DisposableEffect(controller) { onDispose { controller.persist() } }
     val shape = RoundedCornerShape(18.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(panel).border(1.dp, border, shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Частицы снега", color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(if (particlesOnly) "Частицы" else "Частицы снега", color = text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Switch(checked = o.enabled, onCheckedChange = { controller.change(controller.options.copy(enabled = it)) })
         }
         var previewOpen by remember { mutableStateOf(o.enabled) }
@@ -182,10 +182,10 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
                 Text(if (previewOpen) "Скрыть" else "Показать", color = accent)
             }
         }
-        if (previewOpen) SnowPreview(controller, panel2, text, border)
+        if (previewOpen) SnowPreview(controller, panel2, text, border, particlesOnly)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(panel2).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("Снежок", "Метель").forEachIndexed { index, name ->
+            (if (particlesOnly) listOf("Спокойно", "Ветер") else listOf("Снежок", "Метель")).forEachIndexed { index, name ->
                 val selected = o.storm == (index == 1)
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
                     .background(if (selected) accent.copy(alpha = .24f) else Color.Transparent)
@@ -203,7 +203,7 @@ internal fun SnowSettingsPanel(controller: SnowController, panel: Color, panel2:
         SnowSlider("Скорость", "${(o.speed * 100).roundToInt()}%", o.speed, .4f..2.5f, text, accent,
             { controller.change(controller.options.copy(speed = it), false) }, controller::persist)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Кучки", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (particlesOnly) "Накопление" else "Кучки", color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Switch(checked = o.piles, onCheckedChange = { controller.change(controller.options.copy(piles = it)) })
         }
     }
@@ -249,7 +249,7 @@ private fun SnowSlider(label: String, valueLabel: String, value: Float, range: C
 }
 
 @Composable
-private fun SnowPreview(controller: SnowController, bg: Color, text: Color, border: Color) {
+private fun SnowPreview(controller: SnowController, bg: Color, text: Color, border: Color, particlesOnly: Boolean = false) {
     var visible by remember { mutableStateOf(false) }
     DisposableEffect(controller, visible) {
         if (visible) controller.previewVisible = true
@@ -268,12 +268,12 @@ private fun SnowPreview(controller: SnowController, bg: Color, text: Color, bord
             .clip(RoundedCornerShape(8.dp)).background(border.copy(alpha = .35f)))
         Text("ETERNITY", color = text.copy(alpha = .65f), fontSize = 12.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
-        if (visible) SnowCanvas(controller.options, null, true, Modifier.matchParentSize())
+        if (visible) SnowCanvas(controller.options, null, true, Modifier.matchParentSize(), particlesOnly)
     }
 }
 
 /** Fixed-size particle pool; no allocations in the steady-state frame loop. */
-private class SnowEngine(private val preview: Boolean) {
+internal class SnowEngine(private val preview: Boolean, private val particlesOnly: Boolean = false) {
     private val random = Random(if (preview) 1471 else Random.nextInt())
     private val x = FloatArray(MAX_FLAKES)
     private val y = FloatArray(MAX_FLAKES)
@@ -424,7 +424,7 @@ private class SnowEngine(private val preview: Boolean) {
                 }
             }
         }
-        if (o.storm) {
+        if (o.storm && !particlesOnly) {
             if (flyAge < 0f && time >= nextFly) {
                 flyAge = 0f; flyY = .13f + random.nextFloat() * .48f; flyAngle = random.nextFloat() * 360f
             }
